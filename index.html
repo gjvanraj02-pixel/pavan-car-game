@@ -86,6 +86,8 @@ nav { background: rgba(15,23,42,.95); padding: 14px 20px; display: flex; justify
 #foodModal, #jobModal { display: none; position: absolute; inset: 0; background: rgba(9,13,22,.92); z-index: 255; padding: 24px 20px; text-align: center; color: #fff; overflow-y: auto; touch-action: pan-y; }
 #foodModal button, #jobModal button { margin: 10px 6px 0; padding: 12px 16px; }
 .rot #foodModal, .rot #jobModal { touch-action: pan-x; }
+#zoomBtns { position: absolute; left: 10px; top: 45%; z-index: 210; display: flex; flex-direction: column; gap: 8px; }
+#zoomBtns button { width: 40px; height: 40px; font-size: 16px; padding: 0; }
 </style>
 </head>
 <body>
@@ -138,6 +140,8 @@ nav { background: rgba(15,23,42,.95); padding: 14px 20px; display: flex; justify
       <button class="icon-btn" id="exitBtn">✖ Quit</button>
     </div>
   </div>
+
+  <div id="zoomBtns"><button class="icon-btn" id="zoomIn">➕</button><button class="icon-btn" id="zoomOut">➖</button></div>
 
   <div id="carControls">
     <div id="steerBtns">
@@ -1086,10 +1090,11 @@ function update(dt) {
   }
   const yaw = mode === 'walk' ? W.cam : f.h + look.yaw;
   const eye = mode === 'walk' && camView === 2 ? W.y - (W.crouch ? .6 : 0) : 0;
-  const want = new THREE.Vector3(f.x - Math.sin(yaw) * back, Math.max(1.5, up + look.pitch), f.z - Math.cos(yaw) * back);
+  const want = new THREE.Vector3(f.x - Math.sin(yaw) * back * zoom, Math.max(1.5, (up + look.pitch) * (.45 + .55 * zoom)), f.z - Math.cos(yaw) * back * zoom);
   if (camView === 2) camera.position.set(f.x + Math.sin(yaw) * .6, up + eye, f.z + Math.cos(yaw) * .6);
   else camera.position.lerp(want, 1 - Math.pow(.002, dt));
   camera.lookAt(f.x + Math.sin(yaw) * 8, 1.8 + eye - (camView === 2 ? look.pitch * .6 : 0), f.z + Math.cos(yaw) * 8);
+  updateCamera();
   if (meal) updateMeal(dt);
 }
 
@@ -1853,6 +1858,113 @@ $('lightBtn').onclick = () => {
   $('lightBtn').textContent = ['💡 Light Auto', '💡 Light ON', '💡 Light OFF'][lightMode];
   if (scene) updateSky(0);
 };
+
+/* ---------- zoom: two-finger pinch, mouse wheel or the + and - buttons ---------- */
+let zoom = 1, cockpit = null;
+const setZoom = z => { zoom = clamp(z, .5, 2.4); };
+const fingers = new Map();
+let pinch = 0;
+const spread = () => { const [a, b] = [...fingers.values()]; return Math.hypot(a.x - b.x, a.y - b.y); };
+$('threeContainer').addEventListener('pointerdown', e => {
+  fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (fingers.size === 2) { pinch = spread(); look.id = null; }
+});
+$('threeContainer').addEventListener('pointermove', e => {
+  if (!fingers.has(e.pointerId)) return;
+  fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (fingers.size !== 2) return;
+  look.id = null;
+  const d = spread();
+  if (pinch > 0 && d > 0) setZoom(zoom * pinch / d);      // fingers apart = closer
+  pinch = d;
+});
+for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) $('threeContainer').addEventListener(ev, e => { fingers.delete(e.pointerId); pinch = 0; });
+$('threeContainer').addEventListener('wheel', e => { e.preventDefault(); setZoom(zoom * (e.deltaY > 0 ? 1.1 : .9)); }, { passive: false });
+$('zoomIn').onclick = () => setZoom(zoom * .82);
+$('zoomOut').onclick = () => setZoom(zoom * 1.22);
+
+/* ---------- view from the driver's seat (right-hand drive) ---------- */
+function buildCockpit() {
+  const g = new THREE.Group(), geo = modelGeo(CARS[save.car].key);
+  const eyeY = clamp(geo.roof - .36, 1.25, 2.1), w = geo.halfW - .12, seat = -.45;
+  const dark = std(0x14161b, .2, .7), soft = std(0x23262e, .1, .85), trim = std(0x9ca3af, .7, .3), skin = std(0xc98d63, 0, .6), shirt = std(0x1d4ed8, 0, .85);
+  const paint = std(car.paint.color.getHex(), .5, .3);
+  const add = (geometry, mat, x, y, z, parent = g) => { const m = part(geometry, mat, x, y, z, parent); m.castShadow = false; return m; };
+  const boxAt = (bw, bh, bd, mat, x, y, z, parent) => add(new THREE.BoxGeometry(bw, bh, bd), mat, x, y, z, parent);
+  /* a straight bar between two points */
+  const bar = (a, b, t, mat) => {
+    const from = new THREE.Vector3(...a), to = new THREE.Vector3(...b), m = boxAt(t, t, from.distanceTo(to), mat, 0, 0, 0);
+    m.position.copy(from).add(to).multiplyScalar(.5);
+    m.lookAt(to);
+    return m;
+  };
+  const dashY = eyeY - .5, dashZ = 1;
+  boxAt(w * 2, .22, .42, dark, 0, dashY - .08, dashZ);
+  boxAt(w * 2, .05, .5, soft, 0, dashY + .05, dashZ + .03);
+  boxAt(.5, .2, .06, trim, seat, dashY + .06, dashZ - .2);                          // meter hood
+  boxAt(.42, .15, .07, dark, seat, dashY + .06, dashZ - .22);
+  const screen = boxAt(.42, .24, .04, new THREE.MeshBasicMaterial({ color: 0x0ea5e9 }), .14, dashY - .02, dashZ - .23);
+  screen.rotation.x = -.15;
+  for (const x of [-w + .12, -.16, .46, w - .12]) boxAt(.14, .08, .03, trim, x, dashY - .06, dashZ - .22);
+  const bonnetZ = (dashZ + .25 + geo.nose) / 2, long = Math.max(.6, geo.nose - dashZ - .35);
+  const bonnet = boxAt(w * 1.75, .05, long, paint, 0, dashY - .06, bonnetZ);
+  bonnet.rotation.x = .08;
+  boxAt(w * .6, .04, long * .9, paint, 0, dashY - .03, bonnetZ).rotation.x = .08;
+  const topY = eyeY + .24, topZ = .35;
+  for (const x of [-1, 1]) {
+    bar([x * w, dashY, dashZ + .2], [x * (w - .14), topY, topZ], .1, dark);        // windscreen pillars
+    boxAt(.12, .34, 1.9, soft, x * (w + .02), dashY - .14, .1);                     // door
+    boxAt(.14, .06, 1.9, dark, x * (w + .01), dashY + .06, .1);
+    bar([x * (w - .14), topY, topZ], [x * (w - .14), topY, -.9], .09, dark);
+  }
+  boxAt(w * 2 - .2, .09, .16, dark, 0, topY + .02, topZ);                            // roof edge
+  boxAt(w * 2 - .24, .05, 1.3, soft, 0, topY + .09, -.35);
+  boxAt(.3, .09, .04, dark, 0, topY - .1, topZ - .04);                               // rear-view mirror
+  boxAt(.26, .06, .02, trim, 0, topY - .1, topZ - .065);
+  /* steering wheel with the driver's hands on it */
+  const column = new THREE.Group();
+  column.position.set(seat, dashY - .05, dashZ - .42);
+  column.rotation.x = .35;
+  g.add(column);
+  const wheel = new THREE.Group();
+  column.add(wheel);
+  add(new THREE.TorusGeometry(.2, .028, 12, 40), dark, 0, 0, 0, wheel);
+  add(new THREE.CylinderGeometry(.055, .055, .05, 20), trim, 0, 0, 0, wheel).rotation.x = Math.PI / 2;
+  for (const a of [0, Math.PI, -Math.PI / 2]) boxAt(.18, .03, .02, trim, Math.cos(a) * .095, Math.sin(a) * .095, 0, wheel).rotation.z = a;
+  for (const x of [-1, 1]) {
+    add(new THREE.SphereGeometry(.05, 14, 10), skin, x * .19, .055, -.02, wheel);
+    bar([seat + x * .2, dashY, dashZ - .46], [seat + x * .3, dashY - .28, .12], .09, shirt);
+  }
+  g.userData = { wheel, eyeY, seat, key: car.carIndex + ':' + car.paint.color.getHex() };
+  return g;
+}
+function cockpitView(inside) {
+  if (inside && car.paint && !car.custom) {
+    const key = car.carIndex + ':' + car.paint.color.getHex();
+    if (!cockpit || cockpit.userData.key !== key) {
+      if (cockpit) car.remove(cockpit);
+      cockpit = buildCockpit();
+      car.add(cockpit);
+    }
+  }
+  if (cockpit) cockpit.visible = inside;
+  if (!car.custom) {
+    car.chassis.visible = !inside;
+    for (const w of car.wheels) w.pivot.visible = !inside;
+  } else car.custom.visible = !inside;
+}
+function updateCamera() {
+  const inside = mode === 'drive' && camView === 2 && !meal;
+  cockpitView(inside);
+  const fov = inside ? clamp(70 * zoom, 45, 95) : 65;
+  if (camera.fov !== fov) { camera.fov = fov; camera.updateProjectionMatrix(); }
+  if (!inside) return;
+  const u = cockpit ? cockpit.userData : { eyeY: 1.6, seat: -.45 }, s = Math.sin(P.h), c = Math.cos(P.h), ez = -.12;
+  if (u.wheel) u.wheel.rotation.z = (P.turn || 0) * 1.6;
+  const x = P.x + c * u.seat + s * ez, z = P.z - s * u.seat + c * ez, yaw = P.h + look.yaw;
+  camera.position.set(x, u.eyeY, z);
+  camera.lookAt(x + Math.sin(yaw) * 8, u.eyeY - 1.15 - look.pitch * .4, z + Math.cos(yaw) * 8);
+}
 
 $('hornBtn').addEventListener('pointerdown', horn);
 $('jumpBtn').addEventListener('pointerdown', jump);
