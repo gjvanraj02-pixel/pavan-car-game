@@ -112,6 +112,7 @@ nav { background: rgba(15,23,42,.95); padding: 14px 20px; display: flex; justify
     <div class="cash-pill" id="cashText">₹0</div>
     <div class="hud-pill"><span id="speedText">0 km/h</span><span class="gear-box" id="gearText">N</span></div>
     <div class="hud-pill" id="damageText">🔧 100%</div>
+    <div class="hud-pill" id="timeText">☀️ Din</div>
     <div class="hud-pill" id="energyText">⚡ 0%</div>
     <div class="mission-pill" id="missionText"></div>
   </div>
@@ -130,6 +131,7 @@ nav { background: rgba(15,23,42,.95); padding: 14px 20px; display: flex; justify
       <button class="icon-btn" id="modeBtn">🚶 Exit Car</button>
       <button class="icon-btn" id="mapBtn">🗺️ Map</button>
       <button class="icon-btn" id="soundBtn">🔊 Sound</button>
+      <button class="icon-btn" id="lightBtn">💡 Light Auto</button>
       <button class="icon-btn" id="camBtn">🎥 Camera</button>
       <button class="icon-btn" id="gfxBtn">✨ Gfx High</button>
       <button class="icon-btn" id="fullBtn">⛶ Full Screen</button>
@@ -289,6 +291,7 @@ function addTowers(list) {
       emissiveMap: canvasTex(256, facade('#000', '#ffd27a', '#000'), 1, h / 24),
       emissive: 0xffffff, emissiveIntensity: .9, roughness: .6, metalness: .1
     });
+    windows.push(side);
     const roof = std(0x334155);
     instanced(new THREE.BoxGeometry(14, h, 14), [side, side, roof, roof, side, side], set, true);
   }
@@ -546,6 +549,7 @@ function addScenery() {
   put(new THREE.CylinderGeometry(.1, .16, 5.4, 12), std(0x475569, .6, .4), lamps, 2.7);
   put(new THREE.SphereGeometry(.42, 24, 16), new THREE.MeshBasicMaterial({ color: 0xfff1b8 }), lamps, 5.6);
   beams.push(instanced(new THREE.ConeGeometry(3.6, 5.6, 32, 1, true), beamMaterial(0xffdf9a, .2), lamps.map(([x, z]) => ({ x, y: 2.8, z }))));
+  addRoadLight(lamps);
   for (const [x, z] of spots) buildings.push({ x, z, hx: .35, hz: .35 });
   for (const [x, z] of lamps) buildings.push({ x, z, hx: .18, hz: .18 });
 }
@@ -595,7 +599,8 @@ function buildWorld() {
   renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
   renderer.setSize(innerWidth, innerHeight);
   $('threeContainer').appendChild(renderer.domElement);
-  scene.add(new THREE.HemisphereLight(0x9fb4ff, 0x3a2f2a, .65));
+  hemi = new THREE.HemisphereLight(0x9fb4ff, 0x3a2f2a, .65);
+  scene.add(hemi);
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   sun = new THREE.DirectionalLight(0xffb27a, .7);
@@ -660,6 +665,7 @@ function buildWorld() {
   addPeople();
   initSmoke();
   addHeadlights();
+  addHeadlightPool();
 
   marker = new THREE.Mesh(new THREE.CylinderGeometry(4, 4, 30, 20, 1, true),
     new THREE.MeshBasicMaterial({ color: 0xfacc15, transparent: true, opacity: .45, side: THREE.DoubleSide }));
@@ -1257,6 +1263,7 @@ function loop(t) {
   const paused = $('shopModal').style.display === 'block' || $('mapModal').style.display === 'flex' || $('garageModal').style.display === 'block' || $('foodModal').style.display === 'block' || $('jobModal').style.display === 'block';
   if (!paused) { update(dt); navigate(dt); smoke(dt); }
   engineSound(paused);
+  updateSky(paused ? 0 : dt);
   hud(); miniMap();
   render();
   requestAnimationFrame(loop);
@@ -1782,6 +1789,70 @@ $('deliveryJob').onclick = () => startJob('delivery');
 $('cancelJob').onclick = () => { endMission(); $('jobModal').style.display = 'none'; toast('Job cancel'); };
 $('closeJobs').onclick = () => $('jobModal').style.display = 'none';
 $('closeFood').onclick = () => { $('foodModal').style.display = 'none'; $('foodInfo').textContent = ''; };
+
+/* ---------- day, night and lights ---------- */
+const HALF = 360;                 // 6 minutes of day, then 6 minutes of night
+let dayClock = 20, lightMode = 0, hemi, headPool, lampMat;
+const windows = [], glows = [];
+function glowTexture(draw) {
+  return canvasTex(128, (g, s) => { g.fillStyle = '#000'; g.fillRect(0, 0, s, s); draw(g, s); });
+}
+function glowPlane(w, d, color, map) {
+  const m = new THREE.MeshBasicMaterial({ color, map, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending });
+  return { geo: new THREE.PlaneGeometry(w, d).rotateX(-Math.PI / 2), mat: m };
+}
+function addRoadLight(lamps) {
+  const pool = glowPlane(17, 17, 0xffd37a, glowTexture((g, s) => {
+    const r = g.createRadialGradient(s / 2, s / 2, 0, s / 2, s / 2, s / 2);
+    r.addColorStop(0, '#fff'); r.addColorStop(.45, '#777'); r.addColorStop(1, '#000');
+    g.fillStyle = r; g.fillRect(0, 0, s, s);
+  }));
+  instanced(pool.geo, pool.mat, lamps.map(([x, z]) => ({ x, y: .15, z })));
+  lampMat = pool.mat;
+}
+function addHeadlightPool() {
+  const beam = glowPlane(11, 20, 0xfff3c4, glowTexture((g, s) => {
+    for (let y = 0; y < s; y++) {
+      const t = y / s, half = s * (.12 + .36 * t), a = Math.round(255 * Math.min(1, t * 6) * Math.pow(1 - t, 1.2));
+      const gr = g.createLinearGradient(s / 2 - half, 0, s / 2 + half, 0);
+      gr.addColorStop(0, '#000'); gr.addColorStop(.3, `rgb(${a},${a},${a})`); gr.addColorStop(.7, `rgb(${a},${a},${a})`); gr.addColorStop(1, '#000');
+      g.fillStyle = gr; g.fillRect(s / 2 - half, y, half * 2, 1.5);
+    }
+  }));
+  headPool = new THREE.Mesh(beam.geo, beam.mat);
+  car.add(headPool);
+}
+const DAY = { sky: 0x8ec5ee, hemi: 0xffffff, ground: 0x8a7f70, sun: 0xfff1dc };
+const NIGHT = { sky: 0x070b1c, hemi: 0x6f86d6, ground: 0x1c1a24, sun: 0x8fa6e0 };
+const mix = (color, key, n) => color.setHex(DAY[key]).lerp(glows[0].setHex(NIGHT[key]), n);
+function updateSky(dt) {
+  if (!glows.length) glows.push(new THREE.Color());
+  dayClock = (dayClock + dt) % (HALF * 2);
+  const x = dayClock < HALF / 2 ? dayClock : dayClock - HALF * 2;
+  const n = dayClock >= HALF / 2 && dayClock < HALF * 1.5 ? clamp(.5 + (dayClock - HALF) / 20, 0, 1) : clamp(.5 - x / 20, 0, 1);   // 20 second sunset and sunrise
+  mix(scene.background, 'sky', n); scene.fog.color.copy(scene.background);
+  mix(hemi.color, 'hemi', n); mix(hemi.groundColor, 'ground', n); mix(sun.color, 'sun', n);
+  hemi.intensity = .85 - .45 * n;
+  sun.intensity = .95 - .75 * n;
+  for (const m of windows) m.emissiveIntensity = .08 + .95 * n;
+  lampMat.opacity = .75 * n;
+  const on = lightMode === 1 || (lightMode === 0 && n > .5);
+  headPool.visible = on && mode !== undefined;
+  headPool.material.opacity = .25 + .55 * n;
+  headPool.position.set(0, .16, car.nose + 9.6);
+  for (const b of beams) {
+    const own = b.userData.beam;
+    b.visible = highGfx && (own ? on : n > .15);
+    if (own) b.material.opacity = .06 + .18 * n; else b.material.opacity = .2 * n;
+  }
+  const left = Math.ceil(HALF - dayClock % HALF);
+  $('timeText').textContent = (dayClock < HALF ? '☀️ Din ' : '🌙 Raat ') + Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0');
+}
+$('lightBtn').onclick = () => {
+  lightMode = (lightMode + 1) % 3;
+  $('lightBtn').textContent = ['💡 Light Auto', '💡 Light ON', '💡 Light OFF'][lightMode];
+  if (scene) updateSky(0);
+};
 
 $('hornBtn').addEventListener('pointerdown', horn);
 $('jumpBtn').addEventListener('pointerdown', jump);
