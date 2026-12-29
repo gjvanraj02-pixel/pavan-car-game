@@ -538,7 +538,7 @@ function addScenery() {
   const spots = [], lamps = [];
   for (let i = -4; i < 4; i++) for (let j = -4; j < 4; j++) {
     const cx = i * 60 + 30, cz = j * 60 + 30;
-    if ((j !== 0 || (i !== 0 && i !== -1)) && !(i === 0 && j === -1)) for (const [ox, oz] of [[-21, 0], [21, 0], [0, -21], [0, 21]]) spots.push([cx + ox, cz + oz]);
+    if ((j !== 0 || (i !== 0 && i !== -1)) && !(i === 0 && j === -1) && !garageBlock(i, j)) for (const [ox, oz] of [[-21, 0], [21, 0], [0, -21], [0, 21]]) spots.push([cx + ox, cz + oz]);
     lamps.push([cx - 21.5, cz - 21.5], [cx + 21.5, cz + 21.5]);
   }
   const put = (geo, mat, list, y) => {
@@ -648,8 +648,9 @@ function buildWorld() {
   for (let i = -4; i < 4; i++) for (let j = -4; j < 4; j++) {
     const cx = i * 60 + 30, cz = j * 60 + 30;
     skin(box(46, .2, 46, 0, cx, .02, cz), tiles);
-    if (((i === 0 || i === -1) && j === 0) || (i === 0 && j === -1)) continue;   // showroom, garage and stall blocks
+    if (((i === 0 || i === -1) && j === 0) || (i === 0 && j === -1) || garageBlock(i, j)) continue;   // showroom, garage and stall blocks
     for (const ox of [-10, 10]) for (const oz of [-10, 10]) {
+      if (oz > 0 && STALL_SPOTS.some(t => t[0] === i && t[1] === j && t[2] * 10 === ox)) continue;
       const h = [12, 20, 32][Math.floor(Math.random() * 3)];
       towers.push({ x: cx + ox, y: h / 2, z: cz + oz, h, color: colors[Math.floor(Math.random() * colors.length)] });
       buildings.push({ x: cx + ox, z: cz + oz, hx: 7, hz: 7 });
@@ -1195,7 +1196,7 @@ function drawBigMap() {
   if (route.length) line(route, '#22d3ee', 7);
   g.font = '26px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
   g.fillText('🏪', X(ZONE.x), Y(ZONE.z));
-  g.fillText('🔧', X(GARAGE.x), Y(GARAGE.z));
+  for (const b of GARAGES) g.fillText('🔧', X(b.x), Y(b.z));
   for (const s of STALLS) g.fillText(s.icon, X(s.x), Y(s.z));
   if (mission) dot(mission, '#facc15', 10);
   if (pin) g.fillText('📍', X(pin.x), Y(pin.z) - 10);
@@ -1254,7 +1255,8 @@ function miniMap() {
   if (mode === 'walk') dot(X(P.x), Y(P.z), '#22c55e', 7);
   g.font = '24px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
   g.fillText('🏪', clamp(X(ZONE.x), 30, 160), clamp(Y(ZONE.z), 30, 160));
-  g.fillText('🔧', clamp(X(GARAGE.x), 30, 160), clamp(Y(GARAGE.z), 30, 160));
+  const bay = nearestGarage(mode === 'drive' ? P : W);
+  g.fillText('🔧', clamp(X(bay.x), 30, 160), clamp(Y(bay.z), 30, 160));
   for (const s of STALLS) g.fillText(s.icon, X(s.x), Y(s.z));
   g.save(); g.translate(95, 95); g.rotate(-f.h);
   g.fillStyle = '#38bdf8'; g.beginPath(); g.moveTo(0, -12); g.lineTo(8, 9); g.lineTo(-8, 9); g.fill();
@@ -1522,25 +1524,29 @@ function smoke(dt) {
 }
 
 /* ---------- repair garage ---------- */
-const GARAGE = { x: -30, z: 41 };
+const GARAGES = [{ x: -30, z: 41 }, { x: 150, z: 101 }, { x: -150, z: -139 }];
+const garageBlock = (i, j) => GARAGES.some(g => Math.floor(g.x / 60) === i && Math.floor(g.z / 60) === j);
+const nearestGarage = at => GARAGES.reduce((a, b) => Math.hypot(b.x - at.x, b.z - at.z) < Math.hypot(a.x - at.x, a.z - at.z) ? b : a);
 let inGarage = false;
 function addGarage() {
-  box(30, 8, 1, 0x334155, -30, 4, 48);
-  for (const x of [-45, -15]) box(1, 8, 14, 0x334155, x, 4, 41.5);
-  box(32, 1, 16, 0xdc2626, -30, 8.5, 41);
-  for (const x of [-40, -20]) { box(.5, 3, .5, 0xfacc15, x - 2, 1.5, 43); box(.5, 3, .5, 0xfacc15, x + 2, 1.5, 43); }
   const sign = canvasTex(512, (g, s) => {
     g.fillStyle = '#0f172a'; g.fillRect(0, 0, s, s);
     g.fillStyle = '#fb923c'; g.textAlign = 'center'; g.textBaseline = 'middle';
     g.save(); g.translate(s / 2, s / 2); g.scale(1, 6); g.font = 'bold 42px Arial'; g.fillText('PAVAN GARAGE', 0, 0); g.restore();
   });
-  const board = part(new THREE.PlaneGeometry(24, 4), new THREE.MeshBasicMaterial({ map: sign }), -30, 11, 34, scene);
-  board.rotation.y = Math.PI;
-  const ring = new THREE.Mesh(new THREE.TorusGeometry(3.6, .2, 12, 64), new THREE.MeshBasicMaterial({ color: 0xf97316 }));
-  ring.rotation.x = Math.PI / 2;
-  ring.position.set(GARAGE.x, .3, GARAGE.z);
-  scene.add(ring);
-  buildings.push({ x: -30, z: 48, hx: 15, hz: .5 }, { x: -45, z: 41.5, hx: .5, hz: 7 }, { x: -15, z: 41.5, hx: .5, hz: 7 });
+  for (const { x, z } of GARAGES) {
+    box(30, 8, 1, 0x334155, x, 4, z + 7);
+    for (const dx of [-15, 15]) box(1, 8, 14, 0x334155, x + dx, 4, z + .5);
+    box(32, 1, 16, 0xdc2626, x, 8.5, z);
+    for (const dx of [-10, 10]) { box(.5, 3, .5, 0xfacc15, x + dx - 2, 1.5, z + 2); box(.5, 3, .5, 0xfacc15, x + dx + 2, 1.5, z + 2); }
+    const board = part(new THREE.PlaneGeometry(24, 4), new THREE.MeshBasicMaterial({ map: sign }), x, 11, z - 7, scene);
+    board.rotation.y = Math.PI;
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(3.6, .2, 12, 64), new THREE.MeshBasicMaterial({ color: 0xf97316 }));
+    ring.rotation.x = Math.PI / 2;
+    ring.position.set(x, .3, z);
+    scene.add(ring);
+    buildings.push({ x, z: z + 7, hx: 15, hz: .5 }, { x: x - 15, z: z + .5, hx: .5, hz: 7 }, { x: x + 15, z: z + .5, hx: .5, hz: 7 });
+  }
 }
 const repairCost = () => save.unlimited ? 0 : damageOf(save.car) * 10;
 function openGarage() {
@@ -1564,7 +1570,7 @@ function repaired() {
   toast('✅ Car nayi jaisi ho gayi');
 }
 function checkGarage() {
-  const inside = mode === 'drive' && Math.hypot(P.x - GARAGE.x, P.z - GARAGE.z) < 3.5;
+  const bay = nearestGarage(P), inside = mode === 'drive' && Math.hypot(P.x - bay.x, P.z - bay.z) < 3.5;
   if (inside && !inGarage) { P.v = 0; openGarage(); }
   inGarage = inside;
 }
@@ -1579,37 +1585,47 @@ $('exitBtn').addEventListener('click', () => { if (snd) snd.master.gain.value = 
 $('playBtn').addEventListener('click', startSound);
 
 /* ---------- chai, nashta and juice stalls ---------- */
+/* [block across, block down, which corner, which kind of stall] */
+const STALL_SPOTS = [[-3, -1, 1, 0], [-2, -3, -1, 1], [1, -3, 1, 2], [3, -3, -1, 0], [-2, -1, 1, 1], [1, -1, -1, 0], [3, -1, -1, 2],
+  [-4, 0, 1, 1], [2, 0, -1, 1], [-3, 1, -1, 2], [-1, 1, 1, 0], [0, 1, -1, 1], [-2, 2, 1, 0], [1, 2, -1, 2], [3, 2, -1, 1], [-4, 3, 1, 2], [0, -4, 1, 0]];
 const STALLS = [
   { x: 15, name: 'Chai Tapri', icon: '☕', color: 0x92400e, menu: [['☕ Kadak Chai', 10, 20], ['🍵 Adrak Chai', 15, 25], ['🍪 Chai + Biscuit', 25, 35]] },
   { x: 30, name: 'Nashta Corner', icon: '🍽️', color: 0xb91c1c, menu: [['🥟 Samosa', 20, 25], ['🥪 Vada Pav', 25, 30], ['🍛 Poha', 30, 40], ['🫓 Chole Bhature', 80, 80]] },
   { x: 45, name: 'Juice Point', icon: '🧃', color: 0x15803d, menu: [['🍋 Nimbu Pani', 20, 20], ['🥭 Mango Shake', 50, 45], ['🥤 Lassi', 40, 40]] }
 ].map(s => Object.assign(s, { z: -14, inside: false }));
+const KINDS = STALLS.slice();
+for (const [i, j, side, kind] of STALL_SPOTS) STALLS.push(Object.assign({}, KINDS[kind], { x: i * 60 + 30 + side * 10, z: j * 60 + 46, inside: false }));
+const signs = {};
 let energy = 0, openStall = null;
 function addStalls() {
   for (const s of STALLS) {
-    box(8, 3, .6, s.color, s.x, 1.5, -25);
-    box(8.4, 1.45, .8, s.color, s.x, .72, -22);
-    box(8.4, .25, 1, 0xfde68a, s.x, 1.55, -22);                     // counter
-    for (const dx of [-4, 4]) box(.2, 4.2, .2, 0xe5e7eb, s.x + dx, 2.1, -20.6);
-    box(9, .3, 6, s.color, s.x, 4.4, -23);
-    for (let i = -4; i <= 4; i += 2) box(1, .34, 6.05, 0xfef3c7, s.x + i, 4.42, -23);
-    for (const dx of [-2, 0, 2]) box(.5, .6, .5, 0xf8fafc, s.x + dx, 1.98, -22);
-    const sign = canvasTex(512, (g, n) => {
+    const first = scene.children.length;
+    box(8, 3, .6, s.color, s.x, 1.5, s.z - 11);
+    box(8.4, 1.45, .8, s.color, s.x, .72, s.z - 8);
+    box(8.4, .25, 1, 0xfde68a, s.x, 1.55, s.z - 8);                     // counter
+    for (const dx of [-4, 4]) box(.2, 4.2, .2, 0xe5e7eb, s.x + dx, 2.1, s.z - 6.6);
+    box(9, .3, 6, s.color, s.x, 4.4, s.z - 9);
+    for (let i = -4; i <= 4; i += 2) box(1, .34, 6.05, 0xfef3c7, s.x + i, 4.42, s.z - 9);
+    for (const dx of [-2, 0, 2]) box(.5, .6, .5, 0xf8fafc, s.x + dx, 1.98, s.z - 8);
+    const sign = signs[s.name] || (signs[s.name] = canvasTex(512, (g, n) => {
       g.fillStyle = '#111827'; g.fillRect(0, 0, n, n);
       g.fillStyle = '#fde047'; g.textAlign = 'center'; g.textBaseline = 'middle';
       g.save(); g.translate(n / 2, n / 2); g.scale(1, 4.6); g.font = 'bold 52px Arial'; g.fillText(s.name.toUpperCase(), 0, 0); g.restore();
-    });
-    part(new THREE.PlaneGeometry(8, 1.7), new THREE.MeshBasicMaterial({ map: sign }), s.x, 5.5, -20, scene);
+    }));
+    part(new THREE.PlaneGeometry(8, 1.7), new THREE.MeshBasicMaterial({ map: sign }), s.x, 5.5, s.z - 6, scene);
     const ring = new THREE.Mesh(new THREE.TorusGeometry(3.2, .18, 10, 48), new THREE.MeshBasicMaterial({ color: 0xfde047 }));
     ring.rotation.x = Math.PI / 2;
     ring.position.set(s.x, .3, s.z);
     scene.add(ring);
-    buildings.push({ x: s.x, z: -23.5, hx: 4.2, hz: 2.2 });
+    buildings.push({ x: s.x, z: s.z - 9.5, hx: 4.2, hz: 2.2 });
+    s.parts = scene.children.slice(first);
   }
 }
 function checkStalls() {
   const here = mode === 'drive' ? P : W;
   for (const s of STALLS) {
+    const near = Math.hypot(here.x - s.x, here.z - s.z) < 170;           // far stalls are not drawn
+    for (const o of s.parts) o.visible = near;
     const inside = Math.hypot(here.x - s.x, here.z - s.z) < 4;
     if (inside && !s.inside && !(mission && mode === 'drive' && Math.abs(P.v) > 6)) { P.v = 0; showStall(s); }
     s.inside = inside;
@@ -1648,7 +1664,7 @@ function eat(name, price, power) {
   }
   item.position.set(0, -.48, .05);
   person.arms[0].elbow.add(item);
-  meal = { t: 0, name, power, drink, item, shop: openStall, x: openStall.x + 2.2, z: -19.8 };
+  meal = { t: 0, name, power, drink, item, shop: openStall, x: openStall.x + 2.2, z: openStall.z - 5.8 };
   car.visible = false;
   P.v = 0;
   toast('😋 ' + name + (drink ? ' pi rahe ho...' : ' kha rahe ho...'));
@@ -1691,14 +1707,16 @@ function addPerson(x, z, h, shirt) {
   return p;
 }
 function addPeople() {
-  STALLS.forEach((s, i) => addPerson(s.x, -23.4, 0, [0xf8fafc, 0xf97316, 0x22c55e][i]));
-  addPerson(STALLS[0].x - 3.4, -18.5, 2.4, 0x7c3aed);                       // a customer
+  STALLS.forEach((s, i) => addPerson(s.x, s.z - 9.4, 0, [0xf8fafc, 0xf97316, 0x22c55e][i % 3]));
+  addPerson(STALLS[0].x - 3.4, STALLS[0].z - 4.5, 2.4, 0x7c3aed);                       // a customer
   for (const [x, z, h] of [[-39, 43, 1.6], [-21, 40, -1.6]]) mechanics.push({ p: addPerson(x, z, h, 0xea580c), x, z, h });
 }
 function updatePeople(dt) {
   const f = mode === 'drive' ? P : W;
   for (const p of people) p.visible = Math.hypot(p.position.x - f.x, p.position.z - f.z) < 70;
   mechanics.forEach((m, i) => {
+    const bay = nearestGarage(f), hx = bay.x + (i ? 9 : -9), hz = bay.z + (i ? -1 : 2);
+    if (m.x !== hx || m.z !== hz) { m.x = hx; m.z = hz; m.p.position.set(hx, 0, hz); }   // the two mechanics wait at the nearest garage
     const side = (i ? -1 : 1) * (car.halfW + .7), working = fixing > 0;
     const to = working ? { x: P.x + Math.cos(P.h) * side, z: P.z - Math.sin(P.h) * side } : m;
     const dx = to.x - m.p.position.x, dz = to.z - m.p.position.z, d = Math.hypot(dx, dz), step = Math.min(d, 9 * dt);
@@ -1752,7 +1770,7 @@ function startJob(type) {
     second = roadside(first, 120);
     showPerson(first.foot);
   } else {
-    const shop = STALLS[Math.floor(Math.random() * 2)];
+    const food = STALLS.filter(t => t.name !== 'Juice Point'), shop = food.reduce((best, t) => Math.hypot(t.x - here.x, t.z - here.z) < Math.hypot(best.x - here.x, best.z - here.z) ? t : best);
     first = { x: shop.x, z: shop.z, foot: { x: shop.x + 2.6, z: shop.z - 2 }, shop: shop.name };
     second = roadside(first, 120);
     showParcel(first.foot);
