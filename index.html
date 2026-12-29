@@ -83,6 +83,9 @@ nav { background: rgba(15,23,42,.95); padding: 14px 20px; display: flex; justify
 .rot #shopModal { touch-action: pan-x; }
 #garageModal { display: none; position: absolute; inset: 0; background: rgba(9,13,22,.92); z-index: 255; padding: 40px 20px; text-align: center; color: #fff; overflow-y: auto; }
 #garageModal button { margin: 14px 8px 0; padding: 12px 18px; }
+#foodModal, #jobModal { display: none; position: absolute; inset: 0; background: rgba(9,13,22,.92); z-index: 255; padding: 24px 20px; text-align: center; color: #fff; overflow-y: auto; touch-action: pan-y; }
+#foodModal button, #jobModal button { margin: 10px 6px 0; padding: 12px 16px; }
+.rot #foodModal, .rot #jobModal { touch-action: pan-x; }
 </style>
 </head>
 <body>
@@ -109,6 +112,7 @@ nav { background: rgba(15,23,42,.95); padding: 14px 20px; display: flex; justify
     <div class="cash-pill" id="cashText">₹0</div>
     <div class="hud-pill"><span id="speedText">0 km/h</span><span class="gear-box" id="gearText">N</span></div>
     <div class="hud-pill" id="damageText">🔧 100%</div>
+    <div class="hud-pill" id="energyText">⚡ 0%</div>
     <div class="mission-pill" id="missionText"></div>
   </div>
   <div id="earnToast"></div>
@@ -121,7 +125,7 @@ nav { background: rgba(15,23,42,.95); padding: 14px 20px; display: flex; justify
   <div class="top-right-hud">
     <canvas id="miniMapCanvas" width="190" height="190"></canvas>
     <div class="action-btns">
-      <button class="icon-btn mission-btn" id="missionBtn">📦 Mission</button>
+      <button class="icon-btn mission-btn" id="missionBtn">💼 Job</button>
       <button class="icon-btn shop-btn" id="shopBtn">🛒 Shop</button>
       <button class="icon-btn" id="modeBtn">🚶 Exit Car</button>
       <button class="icon-btn" id="mapBtn">🗺️ Map</button>
@@ -156,6 +160,20 @@ nav { background: rgba(15,23,42,.95); padding: 14px 20px; display: flex; justify
     <p id="garageInfo"></p>
     <button class="buy-btn" id="repairBtn">Repair</button>
     <button class="buy-btn" id="closeGarage">Bahar niklo</button>
+  </div>
+  <div id="foodModal">
+    <h2 id="foodTitle">Dukan</h2>
+    <div id="foodList"></div>
+    <p id="foodInfo"></p>
+    <button class="buy-btn" id="closeFood">Bahar niklo</button>
+  </div>
+  <div id="jobModal">
+    <h2>💼 Kaam karo, paisa kamao</h2>
+    <p id="jobInfo"></p>
+    <button class="buy-btn" id="taxiJob">🚕 Taxi chalao</button>
+    <button class="buy-btn" id="deliveryJob">📦 Delivery karo</button>
+    <button class="buy-btn" id="cancelJob">✖ Job cancel</button>
+    <button class="buy-btn" id="closeJobs">Band karo</button>
   </div>
   <div id="mapModal">
     <div class="map-bar"><b>🗺️ Jahan jana hai wahan tap karo</b>
@@ -543,7 +561,7 @@ function addScenery() {
   const spots = [], lamps = [];
   for (let i = -4; i < 4; i++) for (let j = -4; j < 4; j++) {
     const cx = i * 60 + 30, cz = j * 60 + 30;
-    if (j !== 0 || (i !== 0 && i !== -1)) for (const [ox, oz] of [[-21, 0], [21, 0], [0, -21], [0, 21]]) spots.push([cx + ox, cz + oz]);
+    if ((j !== 0 || (i !== 0 && i !== -1)) && !(i === 0 && j === -1)) for (const [ox, oz] of [[-21, 0], [21, 0], [0, -21], [0, 21]]) spots.push([cx + ox, cz + oz]);
     lamps.push([cx - 21.5, cz - 21.5], [cx + 21.5, cz + 21.5]);
   }
   const put = (geo, mat, list, y) => {
@@ -651,7 +669,7 @@ function buildWorld() {
   for (let i = -4; i < 4; i++) for (let j = -4; j < 4; j++) {
     const cx = i * 60 + 30, cz = j * 60 + 30;
     skin(box(46, .2, 46, 0, cx, .02, cz), tiles);
-    if ((i === 0 || i === -1) && j === 0) continue;   // showroom and garage blocks
+    if (((i === 0 || i === -1) && j === 0) || (i === 0 && j === -1)) continue;   // showroom, garage and stall blocks
     for (const ox of [-10, 10]) for (const oz of [-10, 10]) {
       const h = [12, 20, 32][Math.floor(Math.random() * 3)];
       towers.push({ x: cx + ox, y: h / 2, z: cz + oz, h, color: colors[Math.floor(Math.random() * colors.length)] });
@@ -668,6 +686,7 @@ function buildWorld() {
   addScenery();
   addShowroom();
   addGarage();
+  addStalls();
   initSmoke();
   addHeadlights();
   initBlur();
@@ -698,16 +717,7 @@ function roadPoint() {
   const road = (Math.floor(Math.random() * 7) - 3) * 60, other = Math.random() * 400 - 200;
   return Math.random() < .5 ? { x: road, z: other } : { x: other, z: road };
 }
-function startMission() {
-  let p;
-  do p = roadPoint(); while (Math.hypot(p.x - P.x, p.z - P.z) < 120);
-  const dist = Math.hypot(p.x - P.x, p.z - P.z);
-  mission = { x: p.x, z: p.z, reward: Math.round(dist * 8 / 100) * 100, time: Math.round(dist / 8) + 20 };
-  marker.position.set(p.x, 15, p.z);
-  marker.visible = true;
-  $('missionText').style.display = 'block';
-}
-function endMission() { mission = null; marker.visible = false; $('missionText').style.display = 'none'; }
+function endMission() { mission = null; marker.visible = false; $('missionText').style.display = 'none'; showPerson(null); showParcel(null); }
 
 /* ---------- real car models ---------- */
 const DATA = {}, GEO = {};
@@ -986,7 +996,7 @@ function walk(dt) {
   if (push > .12) {
     const target = W.cam - Math.atan2(mx, my);       // stick direction as seen on screen
     W.h += turnTo(W.h, target) * Math.min(1, dt * 12);
-    const speed = (W.crouch ? 3.5 : 9) * push;
+    const speed = (W.crouch ? 3.5 : energy > 0 ? 12 : 9) * push;
     const nx = W.x + Math.sin(target) * speed * dt, nz = W.z + Math.cos(target) * speed * dt;
     if (!hitBuilding(nx, nz, .5)) { W.x = nx; W.z = nz; }
     // camera swings round slowly while going forward
@@ -1048,6 +1058,9 @@ function update(dt) {
   if (mode === 'drive') drive(dt); else walk(dt);
   checkShowroom();
   checkGarage();
+  checkStalls();
+  energy = Math.max(0, energy - dt * .25);
+  if (passenger && passenger.visible) passenger.animate(dt, false, false);
   car.position.set(P.x, 0, P.z);
   car.rotation.y = P.h;
   spinWheels(car, mode === 'drive' ? P.v : 0, P.turn || 0, dt);
@@ -1077,13 +1090,7 @@ function update(dt) {
     }
   }
 
-  if (mission) {
-    mission.time -= dt;
-    const d = Math.hypot(P.x - mission.x, P.z - mission.z);
-    $('missionText').textContent = `📦 Deliver: ${Math.round(d)} m · ${Math.max(0, Math.ceil(mission.time))}s · ₹${mission.reward}`;
-    if (mode === 'drive' && d < 6) { earn(mission.reward, 'delivery done!'); endMission(); }
-    else if (mission.time <= 0) { toast('Time up! Try again'); endMission(); }
-  }
+  if (mission) updateJob(dt);
 
   const f = mode === 'drive' ? P : W;
   sun.position.set(f.x + 40, 80, f.z + 25);
@@ -1108,6 +1115,7 @@ function hud() {
   const v = mode === 'drive' ? P.v : 0;
   $('cashText').textContent = '₹' + (save.unlimited ? '∞' : save.cash.toLocaleString('en-IN'));
   $('damageText').textContent = '🔧 ' + (100 - damageOf(save.car)) + '%';
+  $('energyText').textContent = '⚡ ' + Math.round(energy) + '%';
   $('speedText').textContent = Math.round(Math.abs(v) * 3.6) + ' km/h';
   $('gearText').textContent = v < -.5 ? 'R' : v < .5 ? 'N' : Math.min(6, 1 + Math.floor(v / CARS[save.car].top * 6));
 }
@@ -1200,6 +1208,7 @@ function drawBigMap() {
   g.font = '26px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
   g.fillText('🏪', X(ZONE.x), Y(ZONE.z));
   g.fillText('🔧', X(GARAGE.x), Y(GARAGE.z));
+  for (const s of STALLS) g.fillText(s.icon, X(s.x), Y(s.z));
   if (mission) dot(mission, '#facc15', 10);
   if (pin) g.fillText('📍', X(pin.x), Y(pin.z) - 10);
   dot(mode === 'drive' ? P : W, '#ef4444', 10);
@@ -1258,6 +1267,7 @@ function miniMap() {
   g.font = '24px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
   g.fillText('🏪', clamp(X(ZONE.x), 30, 160), clamp(Y(ZONE.z), 30, 160));
   g.fillText('🔧', clamp(X(GARAGE.x), 30, 160), clamp(Y(GARAGE.z), 30, 160));
+  for (const s of STALLS) g.fillText(s.icon, X(s.x), Y(s.z));
   g.save(); g.translate(95, 95); g.rotate(-f.h);
   g.fillStyle = '#38bdf8'; g.beginPath(); g.moveTo(0, -12); g.lineTo(8, 9); g.lineTo(-8, 9); g.fill();
   g.restore();
@@ -1267,7 +1277,7 @@ function loop(t) {
   if (!running) return;
   const dt = Math.min(.05, (t - last) / 1000 || 0);
   last = t;
-  const paused = $('shopModal').style.display === 'block' || $('mapModal').style.display === 'flex' || $('garageModal').style.display === 'block';
+  const paused = $('shopModal').style.display === 'block' || $('mapModal').style.display === 'flex' || $('garageModal').style.display === 'block' || $('foodModal').style.display === 'block' || $('jobModal').style.display === 'block';
   if (!paused) { update(dt); navigate(dt); smoke(dt); }
   engineSound(paused);
   hud(); miniMap();
@@ -1560,6 +1570,157 @@ document.addEventListener('visibilitychange', () => { if (audio) document.hidden
 $('exitBtn').addEventListener('click', () => { if (snd) snd.master.gain.value = 0; });
 $('playBtn').addEventListener('click', startSound);
 
+/* ---------- chai, nashta and juice stalls ---------- */
+const STALLS = [
+  { x: 15, name: 'Chai Tapri', icon: '☕', color: 0x92400e, menu: [['☕ Kadak Chai', 10, 20], ['🍵 Adrak Chai', 15, 25], ['🍪 Chai + Biscuit', 25, 35]] },
+  { x: 30, name: 'Nashta Corner', icon: '🍽️', color: 0xb91c1c, menu: [['🥟 Samosa', 20, 25], ['🥪 Vada Pav', 25, 30], ['🍛 Poha', 30, 40], ['🫓 Chole Bhature', 80, 80]] },
+  { x: 45, name: 'Juice Point', icon: '🧃', color: 0x15803d, menu: [['🍋 Nimbu Pani', 20, 20], ['🥭 Mango Shake', 50, 45], ['🥤 Lassi', 40, 40]] }
+].map(s => Object.assign(s, { z: -14, inside: false }));
+let energy = 0, openStall = null, eating = false;
+function addStalls() {
+  for (const s of STALLS) {
+    box(8, 3, 3, s.color, s.x, 1.5, -24);
+    box(8.4, .25, 1, 0xfde68a, s.x, 1.55, -22);                     // counter
+    for (const dx of [-4, 4]) box(.2, 4.2, .2, 0xe5e7eb, s.x + dx, 2.1, -20.6);
+    box(9, .3, 6, s.color, s.x, 4.4, -23);
+    for (let i = -4; i <= 4; i += 2) box(1, .34, 6.05, 0xfef3c7, s.x + i, 4.42, -23);
+    for (const dx of [-2, 0, 2]) box(.5, .6, .5, 0xf8fafc, s.x + dx, 1.98, -22);
+    const sign = canvasTex(512, (g, n) => {
+      g.fillStyle = '#111827'; g.fillRect(0, 0, n, n);
+      g.fillStyle = '#fde047'; g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.save(); g.translate(n / 2, n / 2); g.scale(1, 4.6); g.font = 'bold 52px Arial'; g.fillText(s.name.toUpperCase(), 0, 0); g.restore();
+    });
+    part(new THREE.PlaneGeometry(8, 1.7), new THREE.MeshBasicMaterial({ map: sign }), s.x, 5.5, -20, scene);
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(3.2, .18, 10, 48), new THREE.MeshBasicMaterial({ color: 0xfde047 }));
+    ring.rotation.x = Math.PI / 2;
+    ring.position.set(s.x, .3, s.z);
+    scene.add(ring);
+    buildings.push({ x: s.x, z: -23.5, hx: 4.2, hz: 2.2 });
+  }
+}
+function checkStalls() {
+  const here = mode === 'drive' ? P : W;
+  for (const s of STALLS) {
+    const inside = Math.hypot(here.x - s.x, here.z - s.z) < 4;
+    if (inside && !s.inside && !(mission && mode === 'drive' && Math.abs(P.v) > 6)) { P.v = 0; showStall(s); }
+    s.inside = inside;
+  }
+}
+function showStall(s) {
+  resetInput();
+  openStall = s;
+  $('foodTitle').textContent = s.icon + ' ' + s.name;
+  const list = $('foodList');
+  list.innerHTML = '';
+  for (const [name, price, power] of s.menu) {
+    const b = document.createElement('button');
+    b.className = 'buy-btn';
+    b.textContent = name + ' · ₹' + price + ' · +' + power + '⚡';
+    b.disabled = eating || (!save.unlimited && save.cash < price);
+    b.onclick = () => eat(name, price, power);
+    list.appendChild(b);
+  }
+  $('foodModal').style.display = 'block';
+}
+function eat(name, price, power) {
+  if (eating) return;
+  eating = true;
+  if (!save.unlimited) save.cash -= price;
+  store(); hud(); showStall(openStall);
+  $('foodInfo').textContent = '😋 ' + name + ' ka maza le rahe ho...';
+  setTimeout(() => {
+    eating = false;
+    energy = Math.min(100, energy + power);
+    $('foodInfo').textContent = '✅ Maza aa gaya! Energy ' + Math.round(energy) + '%';
+    showStall(openStall); hud();
+  }, 1500);
+}
+
+/* ---------- taxi and delivery jobs ---------- */
+let passenger = null, parcel = null;
+/* a place on the footpath with its matching spot on the road */
+function roadside(from, far) {
+  let p, road, alongZ;
+  do {
+    road = (Math.floor(Math.random() * 7) - 3) * 60;
+    const other = (Math.floor(Math.random() * 6) - 3) * 60 + 18 + Math.random() * 24;
+    alongZ = Math.random() < .5;
+    p = alongZ ? { x: road, z: other } : { x: other, z: road };
+  } while (Math.hypot(p.x - from.x, p.z - from.z) < far);
+  p.foot = alongZ ? { x: p.x + 8.5, z: p.z } : { x: p.x, z: p.z + 8.5 };
+  return p;
+}
+function showPerson(at) {
+  if (!passenger) { passenger = makePerson(); scene.add(passenger); }
+  passenger.visible = !!at;
+  if (at) { passenger.position.set(at.x, 0, at.z); passenger.rotation.y = Math.atan2(-(at.x - Math.round(at.x / 60) * 60), -(at.z - Math.round(at.z / 60) * 60)); }
+}
+function showParcel(at) {
+  if (!parcel) parcel = box(.9, .9, .9, 0xd97706, 0, -9, 0);
+  parcel.visible = !!at;
+  if (at) parcel.position.set(at.x, .5, at.z);
+}
+function setStage(stage, p) {
+  const here = mode === 'drive' ? P : W, dist = Math.hypot(p.x - here.x, p.z - here.z);
+  Object.assign(mission, { stage, x: p.x, z: p.z, time: Math.round(dist / 7) + 30 });
+  marker.position.set(p.x, 15, p.z);
+  marker.visible = true;
+  pin = null; showRoute();
+}
+function startJob(type) {
+  $('jobModal').style.display = 'none';
+  endMission();
+  const here = mode === 'drive' ? P : W;
+  let first, second;
+  if (type === 'taxi') {
+    if (mode !== 'drive') return toast('Taxi ke liye car me baitho');
+    first = roadside(here, 60);
+    second = roadside(first, 120);
+    showPerson(first.foot);
+  } else {
+    const shop = STALLS[Math.floor(Math.random() * 2)];
+    first = { x: shop.x, z: shop.z, foot: { x: shop.x + 2.6, z: shop.z - 2 }, shop: shop.name };
+    second = roadside(first, 120);
+    showParcel(first.foot);
+  }
+  const dist = Math.hypot(second.x - first.x, second.z - first.z);
+  mission = { type, next: second, shop: first.shop, reward: Math.round(dist * (type === 'taxi' ? 10 : 8) / 10) * 10 };
+  setStage('pickup', first);
+  $('missionText').style.display = 'block';
+  toast(type === 'taxi' ? '🚕 Passenger ko pick karo' : '📦 ' + first.shop + ' se order uthao');
+}
+function updateJob(dt) {
+  const m = mission, here = mode === 'drive' ? P : W, d = Math.hypot(here.x - m.x, here.z - m.z);
+  m.time -= dt;
+  const what = m.stage === 'pickup' ? (m.type === 'taxi' ? '🚕 Passenger lo' : '📦 ' + m.shop + ' se order lo') : (m.type === 'taxi' ? '🚕 Sawari ko chhodo' : '📦 Customer ko do');
+  $('missionText').textContent = `${what}: ${Math.round(d)} m · ${Math.max(0, Math.ceil(m.time))}s · ₹${m.reward}`;
+  const stopped = mode === 'walk' || Math.abs(P.v) < 3, reached = d < 8 && stopped && (m.type !== 'taxi' || mode === 'drive');
+  if (reached && m.stage === 'pickup') {
+    showPerson(null); showParcel(null);
+    toast(m.type === 'taxi' ? '🧍 Sawari baith gayi, chalo!' : '📦 Order le liya, deliver karo!');
+    setStage('drop', m.next);
+    if (m.type !== 'taxi') showPerson(m.next.foot);
+  } else if (reached) {
+    const tip = energy > 30 ? Math.round(m.reward * .2) : 0, type = m.type, foot = m.next.foot;
+    earn(m.reward + tip, (type === 'taxi' ? 'taxi kiraya' : 'delivery done!') + (tip ? ' (energy tip)' : ''));
+    endMission();
+    if (type === 'taxi') { showPerson(foot); setTimeout(() => { if (!mission) showPerson(null); }, 3000); }
+  } else if (d < 8 && !stopped) $('missionText').textContent = '✋ Gadi roko (BRAKE dabao)';
+  else if (m.time <= 0) { toast('Time khatam! Dobara try karo'); endMission(); }
+}
+function openJobs() {
+  resetInput();
+  $('jobInfo').textContent = mission ? 'Ek job chal rahi hai. Nayi loge to purani cancel hogi.' : 'Kaunsa kaam karoge?';
+  $('cancelJob').style.display = mission ? '' : 'none';
+  $('jobModal').style.display = 'block';
+}
+$('missionBtn').onclick = openJobs;
+$('taxiJob').onclick = () => startJob('taxi');
+$('deliveryJob').onclick = () => startJob('delivery');
+$('cancelJob').onclick = () => { endMission(); $('jobModal').style.display = 'none'; toast('Job cancel'); };
+$('closeJobs').onclick = () => $('jobModal').style.display = 'none';
+$('closeFood').onclick = () => { $('foodModal').style.display = 'none'; $('foodInfo').textContent = ''; };
+
 $('hornBtn').addEventListener('pointerdown', horn);
 $('jumpBtn').addEventListener('pointerdown', jump);
 $('crouchBtn').addEventListener('pointerdown', toggleCrouch);
@@ -1596,7 +1757,6 @@ $('exitBtn').onclick = () => {
 };
 $('shopBtn').onclick = () => { resetInput(); renderShop(); $('shopModal').style.display = 'block'; };
 $('closeShop').onclick = () => $('shopModal').style.display = 'none';
-$('missionBtn').onclick = () => mission ? toast('Mission already running') : startMission();
 $('modeBtn').onclick = toggleMode;
 const fsElement = () => document.fullscreenElement || document.webkitFullscreenElement;
 async function goLandscape() {
