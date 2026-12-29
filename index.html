@@ -81,6 +81,8 @@ nav { background: rgba(15,23,42,.95); padding: 14px 20px; display: flex; justify
 .rot #steerBtns .pedal { width: 78px; }
 .rot #hornBtn { bottom: 145px; }
 .rot #shopModal { touch-action: pan-x; }
+#garageModal { display: none; position: absolute; inset: 0; background: rgba(9,13,22,.92); z-index: 255; padding: 40px 20px; text-align: center; color: #fff; overflow-y: auto; }
+#garageModal button { margin: 14px 8px 0; padding: 12px 18px; }
 </style>
 </head>
 <body>
@@ -106,6 +108,7 @@ nav { background: rgba(15,23,42,.95); padding: 14px 20px; display: flex; justify
   <div class="top-left-hud">
     <div class="cash-pill" id="cashText">₹0</div>
     <div class="hud-pill"><span id="speedText">0 km/h</span><span class="gear-box" id="gearText">N</span></div>
+    <div class="hud-pill" id="damageText">🔧 100%</div>
     <div class="mission-pill" id="missionText"></div>
   </div>
   <div id="earnToast"></div>
@@ -122,6 +125,7 @@ nav { background: rgba(15,23,42,.95); padding: 14px 20px; display: flex; justify
       <button class="icon-btn shop-btn" id="shopBtn">🛒 Shop</button>
       <button class="icon-btn" id="modeBtn">🚶 Exit Car</button>
       <button class="icon-btn" id="mapBtn">🗺️ Map</button>
+      <button class="icon-btn" id="soundBtn">🔊 Sound</button>
       <button class="icon-btn" id="camBtn">🎥 Camera</button>
       <button class="icon-btn" id="gfxBtn">✨ Gfx High</button>
       <button class="icon-btn" id="fullBtn">⛶ Full Screen</button>
@@ -147,6 +151,12 @@ nav { background: rgba(15,23,42,.95); padding: 14px 20px; display: flex; justify
     <button class="walk-btn" id="crouchBtn">⬇<br>CROUCH</button>
   </div>
 
+  <div id="garageModal">
+    <h2>🔧 Pavan Garage</h2>
+    <p id="garageInfo"></p>
+    <button class="buy-btn" id="repairBtn">Repair</button>
+    <button class="buy-btn" id="closeGarage">Bahar niklo</button>
+  </div>
   <div id="mapModal">
     <div class="map-bar"><b>🗺️ Jahan jana hai wahan tap karo</b>
       <span><button class="icon-btn" id="clearRoute">Route hatao</button> <button class="icon-btn" id="closeMap">Close</button></span></div>
@@ -529,7 +539,7 @@ function addScenery() {
   const spots = [], lamps = [];
   for (let i = -4; i < 4; i++) for (let j = -4; j < 4; j++) {
     const cx = i * 60 + 30, cz = j * 60 + 30;
-    if (i !== 0 || j !== 0) for (const [ox, oz] of [[-21, 0], [21, 0], [0, -21], [0, 21]]) spots.push([cx + ox, cz + oz]);
+    if (j !== 0 || (i !== 0 && i !== -1)) for (const [ox, oz] of [[-21, 0], [21, 0], [0, -21], [0, 21]]) spots.push([cx + ox, cz + oz]);
     lamps.push([cx - 21.5, cz - 21.5], [cx + 21.5, cz + 21.5]);
   }
   const put = (geo, mat, list, y) => {
@@ -544,7 +554,8 @@ function addScenery() {
   put(new THREE.CylinderGeometry(.1, .16, 5.4, 12), std(0x475569, .6, .4), lamps, 2.7);
   put(new THREE.SphereGeometry(.42, 24, 16), new THREE.MeshBasicMaterial({ color: 0xfff1b8 }), lamps, 5.6);
   beams.push(instanced(new THREE.ConeGeometry(3.6, 5.6, 32, 1, true), beamMaterial(0xffdf9a, .2), lamps.map(([x, z]) => ({ x, y: 2.8, z }))));
-  for (const [x, z] of spots.concat(lamps)) buildings.push({ x, z, r: .4 });
+  for (const [x, z] of spots) buildings.push({ x, z, hx: .35, hz: .35 });
+  for (const [x, z] of lamps) buildings.push({ x, z, hx: .18, hz: .18 });
 }
 
 let sun, inShowroom = false;
@@ -574,8 +585,8 @@ function addShowroom() {
   ring.position.set(ZONE.x, .3, ZONE.z);
   scene.add(ring);
   // solid walls and glass
-  for (let x = 15; x <= 45; x += 3) buildings.push({ x, z: 36, r: 1.6 }, { x, z: 47, r: 1.6 });
-  for (let z = 39; z <= 45; z += 3) buildings.push({ x: 14, z, r: 1.6 }, { x: 46, z, r: 1.6 });
+  buildings.push({ x: 30, z: 48, hx: 17, hz: .5 }, { x: 30, z: 35, hx: 16, hz: .15 }, { x: 13.5, z: 41.5, hx: .5, hz: 7 }, { x: 46.5, z: 41.5, hx: .5, hz: 7 });
+  for (const e of [-251, 251]) buildings.push({ x: e, z: 0, hx: 5, hz: 260 }, { x: 0, z: e, hx: 260, hz: 5 });
 }
 
 function checkShowroom() {
@@ -636,21 +647,24 @@ function buildWorld() {
   for (let i = -4; i < 4; i++) for (let j = -4; j < 4; j++) {
     const cx = i * 60 + 30, cz = j * 60 + 30;
     skin(box(46, .2, 46, 0, cx, .02, cz), tiles);
-    if (i === 0 && j === 0) continue;   // showroom block
+    if ((i === 0 || i === -1) && j === 0) continue;   // showroom and garage blocks
     for (const ox of [-10, 10]) for (const oz of [-10, 10]) {
       const h = [12, 20, 32][Math.floor(Math.random() * 3)];
       towers.push({ x: cx + ox, y: h / 2, z: cz + oz, h, color: colors[Math.floor(Math.random() * colors.length)] });
-      buildings.push({ x: cx + ox, z: cz + oz, r: 7 });
+      buildings.push({ x: cx + ox, z: cz + oz, hx: 7, hz: 7 });
     }
   }
   addTowers(towers);
   car = makeCar(save.car);
+  showDamage();
 
   person = makePerson();
   person.visible = false;
   scene.add(person);
   addScenery();
   addShowroom();
+  addGarage();
+  initSmoke();
   addHeadlights();
   initBlur();
 
@@ -704,18 +718,18 @@ function modelGeo(k) {
     t.wrapS = t.wrapT = THREE.RepeatWrapping;
     return t;
   });
-  let roof = 0, nose = 0;
+  let roof = 0, nose = 0, tail = 0;
   const parts = d.parts.map(q => {
     const g = new THREE.BufferGeometry(), p = Float32Array.from(new Int16Array(unb64(q.p)), v => v / 4000);
     g.setAttribute('position', new THREE.BufferAttribute(p, 3));
     g.setAttribute('normal', new THREE.BufferAttribute(new Int8Array(unb64(q.r)), 3, true));
     if (q.u) g.setAttribute('uv', new THREE.BufferAttribute(Float32Array.from(new Uint16Array(unb64(q.u)), (v, i) => v / 65535 * q.us[i % 2] + q.uo[i % 2]), 2));
     g.setIndex(new THREE.BufferAttribute(q.w ? new Uint32Array(unb64(q.i)) : new Uint16Array(unb64(q.i)), 1));
-    if (!q.g) for (let i = 0; i < p.length; i += 3) nose = Math.max(nose, p[i + 2]);
+    if (!q.g) for (let i = 0; i < p.length; i += 3) { nose = Math.max(nose, p[i + 2]); tail = Math.min(tail, p[i + 2]); }
     if (!q.g) for (let i = 0; i < p.length; i += 3) if (Math.abs(p[i]) < .5 && Math.abs(p[i + 2] + .4) < .5) roof = Math.max(roof, p[i + 1]);
     return { geo: g, wheel: q.g, mat: q.m };
   });
-  return GEO[k] = { parts, textures, roof: roof || d.h, nose };
+  return GEO[k] = { parts, textures, roof: roof || d.h, nose, tail, halfW: Math.abs(d.c[1][0]) + .22 };
 }
 
 /* a car the player can drive: separate wheels that spin and steer */
@@ -758,7 +772,8 @@ function buildModel(mesh, i) {
     (q.wheel ? mesh.wheels[q.wheel - 1].spin : mesh.chassis).add(piece);
   }
   mesh.carIndex = i;
-  mesh.nose = geo.nose;
+  mesh.nose = geo.nose; mesh.tail = geo.tail; mesh.halfW = geo.halfW;
+  mesh.dentKey = null;
 }
 function styleCar(mesh, i) {
   const m = modsOf(i), big = m.big ? 1.2 : 1;
@@ -773,6 +788,7 @@ function styleCar(mesh, i) {
   if (mesh.paint.map !== map) { mesh.paint.map = map; mesh.paint.needsUpdate = true; }
   mesh.children.forEach(o => { if (o.userData.beam) o.position.z = mesh.nose - .3; });
   if (mesh.extras) mesh.chassis.remove(mesh.extras);
+  if (mesh === car) showDamage();
   const g = mesh.extras = new THREE.Group(), c = sharedCarParts(), roof = modelGeo(CARS[i].key).roof;
   mesh.chassis.add(g);
   if (m.lights) for (const x of [-.45, .45]) {
@@ -903,7 +919,7 @@ function renderShop() {
 /* ---------- update ---------- */
 function hitBuilding(x, z, r) {
   return Math.abs(x) > 245 || Math.abs(z) > 245 ||
-    buildings.some(b => Math.abs(x - b.x) < b.r + r && Math.abs(z - b.z) < b.r + r);
+    buildings.some(b => Math.abs(x - b.x) < b.hx + r && Math.abs(z - b.z) < b.hz + r);
 }
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
@@ -923,17 +939,33 @@ function drive(dt) {
   else if (back) { if (P.v > 0) slow(c.acc * 2); else P.v -= c.acc * .6 * dt; }
   else if (gas) P.v += c.acc * dt;
   else P.v *= Math.pow(.6, dt);
-  P.v = clamp(P.v, -10, c.top);
+  const health = 1 - damageOf(save.car) * .0045;   // a damaged car is slower
+  P.v = clamp(P.v, -10, c.top * health);
+  P.cool = Math.max(0, (P.cool || 0) - dt);
 
   const grip = Math.abs(P.v) < .4 ? 0 : clamp(Math.abs(P.v) / 9, 0, 1) * Math.sign(P.v);   // no turning when stopped
   const highSpeed = 1 / (1 + Math.max(0, Math.abs(P.v) - 15) / 40);   // wider turns when fast
+  const oldH = P.h;
   P.h -= s * c.turn * .5 * highSpeed * (drift ? 1.6 : 1) * grip * dt;
   P.slide += ((drift ? s * .45 * grip : 0) - P.slide) * Math.min(1, dt * 5);
 
   const move = P.h + P.slide;
   const nx = P.x + Math.sin(move) * P.v * dt, nz = P.z + Math.cos(move) * P.v * dt;
-  if (hitBuilding(nx, nz, 1.6)) { P.v *= -.3; driftCash = 0; }
-  else { P.x = nx; P.z = nz; }
+  const wall = carHit(nx, nz, P.h);
+  if (!wall) { P.x = nx; P.z = nz; }
+  else {
+    crash(Math.abs(P.v), wall);
+    driftCash = 0;
+    const stuck = carBox(P.x, P.z, oldH, wall);
+    P.h = oldH;
+    if (!stuck) P.v *= -.3;
+    else if (Math.hypot(nx - wall.x, nz - wall.z) > Math.hypot(P.x - wall.x, P.z - wall.z)) { P.x = nx; P.z = nz; }   // driving away is always allowed
+    else {
+      const d = Math.hypot(P.x - wall.x, P.z - wall.z) || 1;
+      P.x += (P.x - wall.x) / d * 4 * dt; P.z += (P.z - wall.z) / d * 4 * dt; P.v *= .5;
+    }
+  }
+  P.skid = Math.abs(P.v) > 8 && ((drift && Math.abs(s) > .2) || (brake && Math.abs(P.v) > 18));
 
   if (drift && Math.abs(s) > .2 && P.v > 14) driftCash += dt * 120;
   else if (driftCash >= 20) { earn(Math.round(driftCash), 'drift bonus'); driftCash = 0; }
@@ -1011,6 +1043,7 @@ $('cmdBox').addEventListener('submit', e => {
 function update(dt) {
   if (mode === 'drive') drive(dt); else walk(dt);
   checkShowroom();
+  checkGarage();
   car.position.set(P.x, 0, P.z);
   car.rotation.y = P.h;
   spinWheels(car, mode === 'drive' ? P.v : 0, P.turn || 0, dt);
@@ -1028,10 +1061,14 @@ function update(dt) {
     t.mesh.position.set(x, 0, z);
     if (!(ahead > 0 && ahead < 9 && side < 3)) spinWheels(t.mesh, t.speed, 0, dt);
     t.mesh.rotation.y = t.alongX ? t.dir * Math.PI / 2 : (t.dir > 0 ? 0 : Math.PI);
-    const dx = P.x - x, dz = P.z - z, d = Math.hypot(dx, dz);
-    if (d < 3.2 && d > 0) {
-      const px = x + dx / d * 3.2, pz = z + dz / d * 3.2;
-      if (!hitBuilding(px, pz, 1.6)) { P.x = px; P.z = pz; }
+    const other = { x, z, hx: t.alongX ? 2.5 : 1.15, hz: t.alongX ? 1.15 : 2.5 };
+    if (carBox(P.x, P.z, P.h, other)) {
+      if (mode === 'drive') crash(Math.abs(P.v) + 3, other);
+      const d = Math.hypot(P.x - x, P.z - z) || 1, ux = (P.x - x) / d, uz = (P.z - z) / d;
+      for (let n = 0; n < 25 && carBox(P.x, P.z, P.h, other); n++) {
+        if (carHit(P.x + ux * .2, P.z + uz * .2, P.h)) break;
+        P.x += ux * .2; P.z += uz * .2;
+      }
       P.v *= .5;
     }
   }
@@ -1066,6 +1103,7 @@ function hud() {
   if (save.unlimited) save.cash = 1e12;
   const v = mode === 'drive' ? P.v : 0;
   $('cashText').textContent = '₹' + (save.unlimited ? '∞' : save.cash.toLocaleString('en-IN'));
+  $('damageText').textContent = '🔧 ' + (100 - damageOf(save.car)) + '%';
   $('speedText').textContent = Math.round(Math.abs(v) * 3.6) + ' km/h';
   $('gearText').textContent = v < -.5 ? 'R' : v < .5 ? 'N' : Math.min(6, 1 + Math.floor(v / CARS[save.car].top * 6));
 }
@@ -1157,6 +1195,7 @@ function drawBigMap() {
   if (route.length) line(route, '#22d3ee', 7);
   g.font = '26px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
   g.fillText('🏪', X(ZONE.x), Y(ZONE.z));
+  g.fillText('🔧', X(GARAGE.x), Y(GARAGE.z));
   if (mission) dot(mission, '#facc15', 10);
   if (pin) g.fillText('📍', X(pin.x), Y(pin.z) - 10);
   dot(mode === 'drive' ? P : W, '#ef4444', 10);
@@ -1214,6 +1253,7 @@ function miniMap() {
   if (mode === 'walk') dot(X(P.x), Y(P.z), '#22c55e', 7);
   g.font = '24px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
   g.fillText('🏪', clamp(X(ZONE.x), 30, 160), clamp(Y(ZONE.z), 30, 160));
+  g.fillText('🔧', clamp(X(GARAGE.x), 30, 160), clamp(Y(GARAGE.z), 30, 160));
   g.save(); g.translate(95, 95); g.rotate(-f.h);
   g.fillStyle = '#38bdf8'; g.beginPath(); g.moveTo(0, -12); g.lineTo(8, 9); g.lineTo(-8, 9); g.fill();
   g.restore();
@@ -1223,7 +1263,9 @@ function loop(t) {
   if (!running) return;
   const dt = Math.min(.05, (t - last) / 1000 || 0);
   last = t;
-  if ($('shopModal').style.display !== 'block' && $('mapModal').style.display !== 'flex') { update(dt); navigate(dt); }
+  const paused = $('shopModal').style.display === 'block' || $('mapModal').style.display === 'flex' || $('garageModal').style.display === 'block';
+  if (!paused) { update(dt); navigate(dt); smoke(dt); }
+  engineSound(paused);
   hud(); miniMap();
   render();
   requestAnimationFrame(loop);
@@ -1262,7 +1304,7 @@ function spawnCar() {
   const f = mode === 'drive' ? P : W;
   for (const dist of [4, 7, 11, 16]) for (const turn of [-Math.PI / 2, Math.PI / 2, 0, Math.PI]) {
     const x = f.x + Math.sin(f.h + turn) * dist, z = f.z + Math.cos(f.h + turn) * dist;
-    if (hitBuilding(x, z, 2.4)) continue;
+    if (carHit(x, z, f.h)) continue;
     Object.assign(P, { x, z, h: f.h, v: 0, slide: 0 });
     driftCash = 0;
     return toast(CARS[save.car].name + ' spawned');
@@ -1328,6 +1370,191 @@ function horn() {
     }
   } catch (e) {}
 }
+
+/* ---------- engine, skid and crash sounds (made in the browser, no files) ---------- */
+let snd = null, soundOn = true;
+function startSound() {
+  try {
+    audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+    audio.resume();
+    if (snd) return;
+    const master = audio.createGain(), filter = audio.createBiquadFilter(), engine = audio.createGain();
+    master.connect(audio.destination);
+    filter.type = 'lowpass'; filter.frequency.value = 600;
+    engine.gain.value = 0; filter.connect(engine); engine.connect(master);
+    const oscs = [['sawtooth', 1, .5], ['square', .5, .35], ['triangle', 2, .25]].map(([type, ratio, level]) => {
+      const o = audio.createOscillator(), g = audio.createGain();
+      o.type = type; o.frequency.value = 55 * ratio; g.gain.value = level;
+      o.connect(g); g.connect(filter); o.start();
+      return { o, ratio };
+    });
+    const noise = audio.createBuffer(1, audio.sampleRate, audio.sampleRate), data = noise.getChannelData(0);
+    for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+    const src = audio.createBufferSource(), band = audio.createBiquadFilter(), skid = audio.createGain();
+    src.buffer = noise; src.loop = true; band.type = 'bandpass'; band.frequency.value = 1500; band.Q.value = 4;
+    skid.gain.value = 0; src.connect(band); band.connect(skid); skid.connect(master); src.start();
+    snd = { master, filter, engine, oscs, skid, noise };
+  } catch (e) {}
+}
+function engineSound(paused) {
+  if (!snd) return;
+  const t = audio.currentTime, top = CARS[save.car].top, v = Math.abs(P.v), driving = mode === 'drive' && !paused;
+  const gas = driving && (pedals.gas || pedals.rev || keys.w || keys.s || keys.arrowup || keys.arrowdown);
+  const step = top / 5, inGear = v >= top - .5 ? 1 : (v % step) / step, gear = Math.min(4, Math.floor(v / step));
+  const rpm = v < 1 ? (gas ? .3 : 0) : .25 + inGear * .65 + gear * .06;   // pitch rises, then drops at each gear change
+  for (const e of snd.oscs) e.o.frequency.setTargetAtTime((48 + rpm * 120) * e.ratio, t, .06);
+  snd.filter.frequency.setTargetAtTime(380 + rpm * 1500 + (gas ? 500 : 0), t, .08);
+  snd.engine.gain.setTargetAtTime(paused ? 0 : mode !== 'drive' ? .05 : .14 + (gas ? .08 : 0), t, .08);
+  snd.skid.gain.setTargetAtTime(driving && P.skid ? .12 : 0, t, .05);
+  snd.master.gain.setTargetAtTime(soundOn ? 1 : 0, t, .02);
+}
+function crashSound(power) {
+  if (!snd || !soundOn) return;
+  const src = audio.createBufferSource(), f = audio.createBiquadFilter(), g = audio.createGain(), t = audio.currentTime;
+  src.buffer = snd.noise; f.type = 'lowpass'; f.frequency.value = 900;
+  g.gain.setValueAtTime(Math.min(.8, .2 + power / 60), t); g.gain.exponentialRampToValueAtTime(.001, t + .4);
+  src.connect(f); f.connect(g); g.connect(snd.master); src.start(t); src.stop(t + .45);
+}
+
+/* ---------- collision: the car is a rectangle of its real size ---------- */
+function overlaps(x, z, h, halfW, front, rear, b) {
+  const s = Math.sin(h), c = Math.cos(h), L = (front - rear) / 2, mid = (front + rear) / 2;
+  const dx = x + s * mid - b.x, dz = z + c * mid - b.z, as = Math.abs(s), ac = Math.abs(c);
+  return Math.abs(dx) < b.hx + L * as + halfW * ac && Math.abs(dz) < b.hz + L * ac + halfW * as &&
+    Math.abs(dx * s + dz * c) < L + b.hx * as + b.hz * ac && Math.abs(dx * c - dz * s) < halfW + b.hx * ac + b.hz * as;
+}
+const carBox = (x, z, h, b) => overlaps(x, z, h, car.halfW, car.nose, car.tail, b);
+const carHit = (x, z, h) => buildings.find(b => carBox(x, z, h, b));
+
+/* ---------- damage ---------- */
+const damageOf = i => (save.damage || {})[i] || 0;
+function crash(speed, b) {
+  if (speed < 5 || P.cool > 0) return;
+  P.cool = .6;
+  const i = save.car, hurt = Math.max(1, Math.round((speed - 4) * .9));
+  save.damage = save.damage || {}; save.dents = save.dents || {};
+  save.damage[i] = Math.min(100, damageOf(i) + hurt);
+  const dx = clamp(P.x, b.x - b.hx, b.x + b.hx) - P.x, dz = clamp(P.z, b.z - b.hz, b.z + b.hz) - P.z, s = Math.sin(P.h), c = Math.cos(P.h);
+  const at = [+clamp(dx * c - dz * s, -car.halfW, car.halfW).toFixed(2), +clamp(dx * s + dz * c, car.tail, car.nose).toFixed(2)];
+  save.dents[i] = (save.dents[i] || []).concat([at]).slice(-10);
+  showDamage(); crashSound(speed); store();
+  toast(damageOf(i) >= 100 ? '💥 Car kharab! Garage jao 🔧' : '💥 Damage +' + hurt + '%');
+}
+function showDamage() {
+  if (!car || car.custom) return;
+  const dents = (save.dents || {})[save.car] || [], key = car.carIndex + JSON.stringify(dents);
+  if (car.paint) { car.paint.roughness = .3 + damageOf(save.car) * .005; car.paint.clearcoat = 1 - damageOf(save.car) * .009; }
+  if (car.dentKey === key) return;
+  car.dentKey = key;
+  for (const piece of car.chassis.children) {
+    if (!piece.isMesh) continue;
+    const clean = piece.userData.clean || (piece.userData.clean = piece.geometry);
+    if (piece.geometry !== clean) piece.geometry.dispose();
+    piece.geometry = clean;
+    if (!dents.length) continue;
+    const g = clean.clone(), p = g.attributes.position, a = p.array;
+    for (let n = 0; n < a.length; n += 3) for (const [hx, hz] of dents) {
+      const d = Math.hypot(a[n] - hx, a[n + 2] - hz);
+      if (d > 1.2 || a[n + 1] > 1.9) continue;
+      const f = (1 - d / 1.2) ** 2, len = Math.hypot(a[n], a[n + 2]) || 1, rough = Math.sin(a[n] * 17 + a[n + 1] * 23 + a[n + 2] * 19);
+      a[n] -= a[n] / len * f * .3; a[n + 2] -= a[n + 2] / len * f * .3;
+      a[n + 1] += rough * f * .12;
+    }
+    p.needsUpdate = true;
+    g.computeBoundingSphere();
+    piece.geometry = g;
+  }
+}
+
+/* ---------- smoke ---------- */
+const puffs = [];
+let nextPuff = 0, puffClock = 0;
+function initSmoke() {
+  const map = canvasTex(64, (g, s) => {
+    const r = g.createRadialGradient(s / 2, s / 2, 0, s / 2, s / 2, s / 2);
+    r.addColorStop(0, 'rgba(255,255,255,.9)'); r.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = r; g.fillRect(0, 0, s, s);
+  });
+  for (let i = 0; i < 70; i++) {
+    const m = new THREE.Sprite(new THREE.SpriteMaterial({ map, transparent: true, depthWrite: false, opacity: 0 }));
+    m.visible = false; scene.add(m); puffs.push({ m, age: 9 });
+  }
+}
+function puff(lx, y, lz, color, size) {
+  const p = puffs[nextPuff = (nextPuff + 1) % puffs.length];
+  if (!p) return;
+  const s = Math.sin(P.h), c = Math.cos(P.h);
+  p.m.position.set(P.x + c * lx + s * lz, y, P.z - s * lx + c * lz);
+  p.m.material.color.setHex(color);
+  p.age = 0; p.size = size; p.m.visible = true;
+}
+function smoke(dt) {
+  puffClock -= dt;
+  if (puffClock <= 0 && mode === 'drive') {
+    puffClock = .045;
+    if (P.skid) for (const side of [-1, 1]) puff(side * (car.halfW - .2), .3, car.tail + 1, 0xd1d5db, 1);
+    if (damageOf(save.car) >= 50 && Math.random() < damageOf(save.car) / 120) puff(0, 1.2, car.nose - .8, damageOf(save.car) >= 80 ? 0x222222 : 0x6b7280, .7);
+  }
+  for (const p of puffs) {
+    if (p.age > 1.1) { p.m.visible = false; continue; }
+    p.age += dt;
+    p.m.position.y += dt * 1.1;
+    const s = p.size * (1 + p.age * 2.6);
+    p.m.scale.set(s, s, 1);
+    p.m.material.opacity = Math.max(0, .6 * (1 - p.age / 1.1));
+  }
+}
+
+/* ---------- repair garage ---------- */
+const GARAGE = { x: -30, z: 22 };
+let inGarage = false;
+function addGarage() {
+  box(30, 8, 1, 0x334155, -30, 4, 48);
+  for (const x of [-45, -15]) box(1, 8, 14, 0x334155, x, 4, 41.5);
+  box(32, 1, 16, 0xdc2626, -30, 8.5, 41);
+  for (const x of [-39, -30, -21]) { box(.5, 3, .5, 0xfacc15, x - 2, 1.5, 43); box(.5, 3, .5, 0xfacc15, x + 2, 1.5, 43); }
+  const sign = canvasTex(512, (g, s) => {
+    g.fillStyle = '#0f172a'; g.fillRect(0, 0, s, s);
+    g.fillStyle = '#fb923c'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.save(); g.translate(s / 2, s / 2); g.scale(1, 6); g.font = 'bold 42px Arial'; g.fillText('PAVAN GARAGE', 0, 0); g.restore();
+  });
+  const board = part(new THREE.PlaneGeometry(24, 4), new THREE.MeshBasicMaterial({ map: sign }), -30, 11, 34, scene);
+  board.rotation.y = Math.PI;
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(5, .25, 12, 64), new THREE.MeshBasicMaterial({ color: 0xf97316 }));
+  ring.rotation.x = Math.PI / 2;
+  ring.position.set(GARAGE.x, .3, GARAGE.z);
+  scene.add(ring);
+  buildings.push({ x: -30, z: 48, hx: 15, hz: .5 }, { x: -45, z: 41.5, hx: .5, hz: 7 }, { x: -15, z: 41.5, hx: .5, hz: 7 });
+}
+const repairCost = () => save.unlimited ? 0 : damageOf(save.car) * 10;
+function openGarage() {
+  resetInput();
+  const d = damageOf(save.car), cost = repairCost(), b = $('repairBtn');
+  $('garageInfo').textContent = CARS[save.car].name + ' · Damage ' + d + '%';
+  b.textContent = !d ? 'Car bilkul theek hai' : save.cash < cost ? 'Paise kam hain (₹' + cost + ')' : '🔧 Repair karo · ₹' + cost;
+  b.disabled = !d || save.cash < cost;
+  $('garageModal').style.display = 'block';
+}
+function repair() {
+  save.cash -= repairCost();
+  save.damage[save.car] = 0; save.dents[save.car] = [];
+  showDamage(); store(); hud(); openGarage();
+  toast('✅ Car nayi jaisi ho gayi');
+}
+function checkGarage() {
+  const inside = mode === 'drive' && Math.hypot(P.x - GARAGE.x, P.z - GARAGE.z) < 5;
+  if (inside && !inGarage) { P.v = 0; openGarage(); }
+  inGarage = inside;
+}
+$('repairBtn').onclick = repair;
+$('closeGarage').onclick = () => $('garageModal').style.display = 'none';
+$('soundBtn').onclick = () => { soundOn = !soundOn; startSound(); engineSound(false); $('soundBtn').textContent = soundOn ? '🔊 Sound' : '🔇 Muted'; };
+addEventListener('pointerdown', () => { if (running) startSound(); });
+addEventListener('pointerup', () => { if (running) startSound(); });
+addEventListener('keydown', () => { if (running) startSound(); });
+document.addEventListener('visibilitychange', () => { if (audio) document.hidden ? audio.suspend() : audio.resume(); });
+$('exitBtn').addEventListener('click', () => { if (snd) snd.master.gain.value = 0; });
+$('playBtn').addEventListener('click', startSound);
 
 $('hornBtn').addEventListener('pointerdown', horn);
 $('jumpBtn').addEventListener('pointerdown', jump);
