@@ -494,6 +494,8 @@ function makePerson(top = 0x1d4ed8) {
     return { shoulder, elbow };
   });
 
+  g.arms = arms;
+
   /* walk / run cycle, driven by the distance actually moved */
   let lastX = 0, lastZ = 0, phase = 0, amount = 0, low = 0, air = 0;
   g.animate = (dt, crouching, jumping) => {
@@ -1016,14 +1018,19 @@ $('cmdBtn').onclick = () => {
 $('cmdInput').addEventListener('keydown', e => e.stopPropagation());
 $('cmdBox').addEventListener('submit', e => {
   e.preventDefault();
-  if ($('cmdInput').value.trim().toLowerCase() === 'admin') {
+  const word = $('cmdInput').value.trim().toLowerCase();
+  if (word === 'admin') {
+    if (!save.unlimited) save.before = save.cash;
     save.unlimited = true; hud(); store(); toast('💰 Unlimited paise ON');
+  } else if (word === 'normal') {
+    if (save.unlimited) { save.unlimited = false; save.cash = save.before ?? 1000; delete save.before; hud(); store(); toast('Normal mode: ₹' + save.cash.toLocaleString('en-IN')); }
+    else toast('Pehle se normal mode hai');
   } else toast('Galat command');
   closeCmd();
 });
 
 function update(dt) {
-  if (mode !== 'drive') walk(dt); else if (fixing > 0) { P.v = 0; P.skid = false; } else drive(dt);
+  if (meal) P.v = 0; else if (mode !== 'drive') walk(dt); else if (fixing > 0) { P.v = 0; P.skid = false; } else drive(dt);
   checkShowroom();
   checkGarage();
   checkStalls();
@@ -1077,6 +1084,7 @@ function update(dt) {
   if (camView === 2) camera.position.set(f.x + Math.sin(yaw) * .6, up + eye, f.z + Math.cos(yaw) * .6);
   else camera.position.lerp(want, 1 - Math.pow(.002, dt));
   camera.lookAt(f.x + Math.sin(yaw) * 8, 1.8 + eye - (camView === 2 ? look.pitch * .6 : 0), f.z + Math.cos(yaw) * 8);
+  if (meal) updateMeal(dt);
 }
 
 function hud() {
@@ -1264,6 +1272,7 @@ function resetInput() {
 }
 
 function toggleMode() {
+  if (meal) return;
   if (fixing > 0) return toast('Repair chal raha hai');
   if (mode === 'drive') {
     if (Math.abs(P.v) > 3) return toast('Stop the car first');
@@ -1285,6 +1294,7 @@ function toggleMode() {
 }
 
 function spawnCar() {
+  if (meal) return;
   if (fixing > 0) return toast('Repair chal raha hai');
   const f = mode === 'drive' ? P : W;
   for (const dist of [4, 7, 11, 16]) for (const turn of [-Math.PI / 2, Math.PI / 2, 0, Math.PI]) {
@@ -1562,7 +1572,7 @@ const STALLS = [
   { x: 30, name: 'Nashta Corner', icon: '🍽️', color: 0xb91c1c, menu: [['🥟 Samosa', 20, 25], ['🥪 Vada Pav', 25, 30], ['🍛 Poha', 30, 40], ['🫓 Chole Bhature', 80, 80]] },
   { x: 45, name: 'Juice Point', icon: '🧃', color: 0x15803d, menu: [['🍋 Nimbu Pani', 20, 20], ['🥭 Mango Shake', 50, 45], ['🥤 Lassi', 40, 40]] }
 ].map(s => Object.assign(s, { z: -14, inside: false }));
-let energy = 0, openStall = null, eating = false;
+let energy = 0, openStall = null;
 function addStalls() {
   for (const s of STALLS) {
     box(8, 3, .6, s.color, s.x, 1.5, -25);
@@ -1603,24 +1613,58 @@ function showStall(s) {
     const b = document.createElement('button');
     b.className = 'buy-btn';
     b.textContent = name + ' · ₹' + price + ' · +' + power + '⚡';
-    b.disabled = eating || (!save.unlimited && save.cash < price);
+    b.disabled = !save.unlimited && save.cash < price;
     b.onclick = () => eat(name, price, power);
     list.appendChild(b);
   }
   $('foodModal').style.display = 'block';
 }
+/* the player is shown eating or drinking */
+let meal = null;
 function eat(name, price, power) {
-  if (eating) return;
-  eating = true;
+  if (meal) return;
   if (!save.unlimited) save.cash -= price;
-  store(); hud(); showStall(openStall);
-  $('foodInfo').textContent = '😋 ' + name + ' ka maza le rahe ho...';
-  setTimeout(() => {
-    eating = false;
-    energy = Math.min(100, energy + power);
-    $('foodInfo').textContent = '✅ Maza aa gaya! Energy ' + Math.round(energy) + '%';
-    showStall(openStall); hud();
-  }, 1500);
+  store(); hud(); resetInput();
+  $('foodModal').style.display = 'none';
+  const drink = /Chai|Lassi|Shake|Pani/.test(name), item = new THREE.Group();
+  if (drink) {
+    part(new THREE.CylinderGeometry(.085, .065, .19, 20), std(0xf8fafc, 0, .3), 0, 0, 0, item);
+    part(new THREE.CylinderGeometry(.075, .075, .02, 20), std(/Chai/.test(name) ? 0x8b4513 : /Mango/.test(name) ? 0xf59e0b : 0xe5f59a), 0, .095, 0, item);
+  } else {
+    part(new THREE.CylinderGeometry(.17, .15, .03, 24), std(0xe2e8f0, .5, .3), 0, -.05, 0, item);
+    part(new THREE.ConeGeometry(.11, .15, 4), std(0xd98a2b), 0, .03, 0, item);
+  }
+  item.position.set(0, -.48, .05);
+  person.arms[0].elbow.add(item);
+  meal = { t: 0, name, power, drink, item, shop: openStall, x: openStall.x + 2.2, z: -19.8 };
+  car.visible = false;
+  P.v = 0;
+  toast('😋 ' + name + (drink ? ' pi rahe ho...' : ' kha rahe ho...'));
+}
+function updateMeal(dt) {
+  const m = meal, arm = person.arms[0];
+  m.t += dt;
+  const lift = (1 - Math.cos(m.t * Math.PI * 1.6)) / 2;       // hand goes to the mouth and back
+  person.visible = true;
+  person.position.set(m.x, 0, m.z);
+  person.rotation.y = 0;
+  arm.shoulder.rotation.x = -.45 - .65 * lift;
+  arm.shoulder.rotation.z = -.09 + .3 * lift;
+  arm.elbow.rotation.x = -1.15 - .65 * lift;
+  arm.elbow.rotation.z = .4 * lift;
+  m.item.rotation.x = -(arm.shoulder.rotation.x + arm.elbow.rotation.x) - .5 * lift;
+  camera.position.set(m.x + 1, 2.7, m.z + 3.1);
+  camera.lookAt(m.x - .1, 1.95, m.z);
+  if (m.t < 4) return;
+  arm.elbow.remove(m.item);
+  arm.shoulder.rotation.z = -.09; arm.elbow.rotation.z = 0;
+  person.visible = mode === 'walk';
+  car.visible = true;
+  meal = null;
+  energy = Math.min(100, energy + m.power);
+  showStall(m.shop);
+  $('foodInfo').textContent = '✅ Maza aa gaya! Energy ' + Math.round(energy) + '%';
+  hud();
 }
 
 /* ---------- people at the stalls and in the garage ---------- */
