@@ -236,7 +236,7 @@ const P = { x: -3.5, z: 10, h: 0, v: 0, slide: 0 };   // car
 const W = { x: 0, z: 0, h: 0, cam: 0, y: 0, vy: 0, crouch: false };                    // walker
 
 /* ---------- textures, instancing, effects ---------- */
-let mirror, beams = [], highGfx = true, blurTarget, blurScene, blurCam, blurMat;
+let mirror, beams = [], highGfx = true;
 
 function canvasTex(size, draw, rx = 1, ry = 1) {
   const c = document.createElement('canvas');
@@ -317,39 +317,7 @@ function addHeadlights() {
   }
 }
 
-/* speed motion blur: radial smear of the rendered frame */
-function initBlur() {
-  const v = renderer.getDrawingBufferSize(new THREE.Vector2());
-  const Target = renderer.capabilities.isWebGL2 ? THREE.WebGLMultisampleRenderTarget : THREE.WebGLRenderTarget;
-  blurTarget = new Target(v.x, v.y);
-  blurMat = new THREE.ShaderMaterial({
-    uniforms: { map: { value: blurTarget.texture }, amount: { value: 0 } },
-    vertexShader: 'varying vec2 u; void main(){ u = uv; gl_Position = vec4(position.xy, 0., 1.); }',
-    fragmentShader: `uniform sampler2D map; uniform float amount; varying vec2 u;
-      void main(){
-        vec2 d = u - vec2(.5, .55);
-        float k = amount * smoothstep(.08, .6, length(d));
-        vec4 c = vec4(0.);
-        for (int i = 0; i < 12; i++) c += texture2D(map, u - d * k * float(i) / 11.);
-        gl_FragColor = c / 12.;
-      }`,
-    depthTest: false, depthWrite: false
-  });
-  blurScene = new THREE.Scene();
-  blurScene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), blurMat));
-  blurCam = new THREE.Camera();
-}
-
-function render() {
-  const speed = mode === 'drive' ? Math.abs(P.v) : 0;
-  const amount = highGfx ? clamp((speed - 14) / 30, 0, 1) * .18 : 0;
-  if (amount <= .002) return renderer.render(scene, camera);
-  renderer.setRenderTarget(blurTarget);
-  renderer.render(scene, camera);
-  renderer.setRenderTarget(null);
-  blurMat.uniforms.amount.value = amount;
-  renderer.render(blurScene, blurCam);
-}
+function render() { renderer.render(scene, camera); }
 
 function toggleGfx() {
   highGfx = !highGfx;
@@ -457,9 +425,9 @@ function spinWheels(g, v, steering, dt) {
   }
 }
 
-function makePerson() {
+function makePerson(top = 0x1d4ed8) {
   const g = new THREE.Group();
-  const skin = std(0xc98d63, 0, .6), shirt = std(0x1d4ed8, 0, .85), jeans = std(0x27364f, 0, .9), hair = std(0x140c07, 0, .5);
+  const skin = std(0xc98d63, 0, .6), shirt = std(top, 0, .85), jeans = std(0x27364f, 0, .9), hair = std(0x140c07, 0, .5);
   const shoe = std(0xf1f5f9, 0, .5), sole = std(0x111111, 0, .9), belt = std(0x2a1a0e, .2, .5), lip = std(0x9c4f45, 0, .6);
   const white = std(0xffffff, 0, .3), iris = std(0x2b1608, 0, .2);
   const group = (parent, x, y, z) => { const j = new THREE.Group(); j.position.set(x, y, z); parent.add(j); return j; };
@@ -687,9 +655,9 @@ function buildWorld() {
   addShowroom();
   addGarage();
   addStalls();
+  addPeople();
   initSmoke();
   addHeadlights();
-  initBlur();
 
   marker = new THREE.Mesh(new THREE.CylinderGeometry(4, 4, 30, 20, 1, true),
     new THREE.MeshBasicMaterial({ color: 0xfacc15, transparent: true, opacity: .45, side: THREE.DoubleSide }));
@@ -1055,10 +1023,11 @@ $('cmdBox').addEventListener('submit', e => {
 });
 
 function update(dt) {
-  if (mode === 'drive') drive(dt); else walk(dt);
+  if (mode !== 'drive') walk(dt); else if (fixing > 0) { P.v = 0; P.skid = false; } else drive(dt);
   checkShowroom();
   checkGarage();
   checkStalls();
+  updatePeople(dt);
   energy = Math.max(0, energy - dt * .25);
   if (passenger && passenger.visible) passenger.animate(dt, false, false);
   car.position.set(P.x, 0, P.z);
@@ -1295,6 +1264,7 @@ function resetInput() {
 }
 
 function toggleMode() {
+  if (fixing > 0) return toast('Repair chal raha hai');
   if (mode === 'drive') {
     if (Math.abs(P.v) > 3) return toast('Stop the car first');
     let side = 2.5;
@@ -1315,6 +1285,7 @@ function toggleMode() {
 }
 
 function spawnCar() {
+  if (fixing > 0) return toast('Repair chal raha hai');
   const f = mode === 'drive' ? P : W;
   for (const dist of [4, 7, 11, 16]) for (const turn of [-Math.PI / 2, Math.PI / 2, 0, Math.PI]) {
     const x = f.x + Math.sin(f.h + turn) * dist, z = f.z + Math.cos(f.h + turn) * dist;
@@ -1339,8 +1310,6 @@ function layout() {
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
   renderer.setSize(w, h);
-  const v = renderer.getDrawingBufferSize(new THREE.Vector2());
-  blurTarget.setSize(v.x, v.y);
 }
 /* finger position from the centre of a control, in game directions */
 function offset(e, el) {
@@ -1394,20 +1363,30 @@ function startSound() {
     if (snd) return;
     const master = audio.createGain(), filter = audio.createBiquadFilter(), engine = audio.createGain();
     master.connect(audio.destination);
-    filter.type = 'lowpass'; filter.frequency.value = 600;
+    filter.type = 'lowpass'; filter.frequency.value = 600; filter.Q.value = .7;
     engine.gain.value = 0; filter.connect(engine); engine.connect(master);
-    const oscs = [['sawtooth', 1, .5], ['square', .5, .35], ['triangle', 2, .25]].map(([type, ratio, level]) => {
-      const o = audio.createOscillator(), g = audio.createGain();
-      o.type = type; o.frequency.value = 55 * ratio; g.gain.value = level;
-      o.connect(g); g.connect(filter); o.start();
-      return { o, ratio };
-    });
+    /* one second of exhaust "thumps" (50 per second), looped and played faster as the revs rise */
+    const rate = audio.sampleRate, loop = audio.createBuffer(1, rate, rate), wave = loop.getChannelData(0);
+    const cyl = [1, .72, .9, .62, .97, .68, .84, .58];
+    for (let n = 0; n < 50; n++) {
+      const at = Math.floor(n * rate / 50), amp = cyl[n % 8];
+      for (let k = 0; k < rate * .06; k++) {
+        const t = k / rate;
+        wave[(at + k) % rate] += amp * (Math.sin(6.2832 * 85 * t) * Math.exp(-t * 70) + .5 * Math.sin(6.2832 * 190 * t) * Math.exp(-t * 110)
+          + (Math.random() * 2 - 1) * .35 * Math.exp(-t * 260)) * Math.min(1, k / (rate * .0015));
+      }
+    }
+    let peak = 0;
+    for (const v of wave) peak = Math.max(peak, Math.abs(v));
+    for (let k = 0; k < rate; k++) wave[k] /= peak;
+    const motor = audio.createBufferSource();
+    motor.buffer = loop; motor.loop = true; motor.connect(filter); motor.start();
     const noise = audio.createBuffer(1, audio.sampleRate, audio.sampleRate), data = noise.getChannelData(0);
     for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
     const src = audio.createBufferSource(), band = audio.createBiquadFilter(), skid = audio.createGain();
     src.buffer = noise; src.loop = true; band.type = 'bandpass'; band.frequency.value = 1500; band.Q.value = 4;
     skid.gain.value = 0; src.connect(band); band.connect(skid); skid.connect(master); src.start();
-    snd = { master, filter, engine, oscs, skid, noise };
+    snd = { master, filter, engine, motor, skid, noise };
   } catch (e) {}
 }
 function engineSound(paused) {
@@ -1416,9 +1395,10 @@ function engineSound(paused) {
   const gas = driving && (pedals.gas || pedals.rev || keys.w || keys.s || keys.arrowup || keys.arrowdown);
   const step = top / 5, inGear = v >= top - .5 ? 1 : (v % step) / step, gear = Math.min(4, Math.floor(v / step));
   const rpm = v < 1 ? (gas ? .3 : 0) : .25 + inGear * .65 + gear * .06;   // pitch rises, then drops at each gear change
-  for (const e of snd.oscs) e.o.frequency.setTargetAtTime((48 + rpm * 120) * e.ratio, t, .06);
-  snd.filter.frequency.setTargetAtTime(380 + rpm * 1500 + (gas ? 500 : 0), t, .08);
-  snd.engine.gain.setTargetAtTime(paused ? 0 : mode !== 'drive' ? .05 : .14 + (gas ? .08 : 0), t, .08);
+  const deep = { mustang: .85, challenger: .8, bmw: .9, sher: .85, scorpio: .92, fortuner: .9, roxx: .93 }[CARS[save.car].key] || 1.05;
+  snd.motor.playbackRate.setTargetAtTime((.62 + rpm * 1.9) * deep, t, .07);
+  snd.filter.frequency.setTargetAtTime(320 + rpm * 1100 + (gas ? 500 : 0), t, .1);
+  snd.engine.gain.setTargetAtTime(paused ? 0 : mode !== 'drive' ? .12 : .3 + (gas ? .18 : 0), t, .1);
   snd.skid.gain.setTargetAtTime(driving && P.skid ? .12 : 0, t, .05);
   snd.master.gain.setTargetAtTime(soundOn ? 1 : 0, t, .02);
 }
@@ -1520,13 +1500,13 @@ function smoke(dt) {
 }
 
 /* ---------- repair garage ---------- */
-const GARAGE = { x: -30, z: 22 };
+const GARAGE = { x: -30, z: 41 };
 let inGarage = false;
 function addGarage() {
   box(30, 8, 1, 0x334155, -30, 4, 48);
   for (const x of [-45, -15]) box(1, 8, 14, 0x334155, x, 4, 41.5);
   box(32, 1, 16, 0xdc2626, -30, 8.5, 41);
-  for (const x of [-39, -30, -21]) { box(.5, 3, .5, 0xfacc15, x - 2, 1.5, 43); box(.5, 3, .5, 0xfacc15, x + 2, 1.5, 43); }
+  for (const x of [-40, -20]) { box(.5, 3, .5, 0xfacc15, x - 2, 1.5, 43); box(.5, 3, .5, 0xfacc15, x + 2, 1.5, 43); }
   const sign = canvasTex(512, (g, s) => {
     g.fillStyle = '#0f172a'; g.fillRect(0, 0, s, s);
     g.fillStyle = '#fb923c'; g.textAlign = 'center'; g.textBaseline = 'middle';
@@ -1534,7 +1514,7 @@ function addGarage() {
   });
   const board = part(new THREE.PlaneGeometry(24, 4), new THREE.MeshBasicMaterial({ map: sign }), -30, 11, 34, scene);
   board.rotation.y = Math.PI;
-  const ring = new THREE.Mesh(new THREE.TorusGeometry(5, .25, 12, 64), new THREE.MeshBasicMaterial({ color: 0xf97316 }));
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(3.6, .2, 12, 64), new THREE.MeshBasicMaterial({ color: 0xf97316 }));
   ring.rotation.x = Math.PI / 2;
   ring.position.set(GARAGE.x, .3, GARAGE.z);
   scene.add(ring);
@@ -1550,13 +1530,19 @@ function openGarage() {
   $('garageModal').style.display = 'block';
 }
 function repair() {
-  save.cash -= repairCost();
+  if (fixing > 0) return;
+  save.cash -= repairCost(); fixing = 3; P.v = 0;
+  store(); hud(); $('garageModal').style.display = 'none';
+  toast('🔧 Mechanic kaam kar rahe hain...');
+}
+function repaired() {
+  save.damage = save.damage || {}; save.dents = save.dents || {};
   save.damage[save.car] = 0; save.dents[save.car] = [];
-  showDamage(); store(); hud(); openGarage();
+  showDamage(); store(); hud();
   toast('✅ Car nayi jaisi ho gayi');
 }
 function checkGarage() {
-  const inside = mode === 'drive' && Math.hypot(P.x - GARAGE.x, P.z - GARAGE.z) < 5;
+  const inside = mode === 'drive' && Math.hypot(P.x - GARAGE.x, P.z - GARAGE.z) < 3.5;
   if (inside && !inGarage) { P.v = 0; openGarage(); }
   inGarage = inside;
 }
@@ -1579,7 +1565,8 @@ const STALLS = [
 let energy = 0, openStall = null, eating = false;
 function addStalls() {
   for (const s of STALLS) {
-    box(8, 3, 3, s.color, s.x, 1.5, -24);
+    box(8, 3, .6, s.color, s.x, 1.5, -25);
+    box(8.4, 1.45, .8, s.color, s.x, .72, -22);
     box(8.4, .25, 1, 0xfde68a, s.x, 1.55, -22);                     // counter
     for (const dx of [-4, 4]) box(.2, 4.2, .2, 0xe5e7eb, s.x + dx, 2.1, -20.6);
     box(9, .3, 6, s.color, s.x, 4.4, -23);
@@ -1634,6 +1621,37 @@ function eat(name, price, power) {
     $('foodInfo').textContent = '✅ Maza aa gaya! Energy ' + Math.round(energy) + '%';
     showStall(openStall); hud();
   }, 1500);
+}
+
+/* ---------- people at the stalls and in the garage ---------- */
+let fixing = 0;
+const people = [], mechanics = [];
+function addPerson(x, z, h, shirt) {
+  const p = makePerson(shirt);
+  p.position.set(x, 0, z); p.rotation.y = h;
+  p.traverse(o => o.castShadow = false);
+  scene.add(p);
+  people.push(p);
+  return p;
+}
+function addPeople() {
+  STALLS.forEach((s, i) => addPerson(s.x, -23.4, 0, [0xf8fafc, 0xf97316, 0x22c55e][i]));
+  addPerson(STALLS[0].x - 3.4, -18.5, 2.4, 0x7c3aed);                       // a customer
+  for (const [x, z, h] of [[-39, 43, 1.6], [-21, 40, -1.6]]) mechanics.push({ p: addPerson(x, z, h, 0xea580c), x, z, h });
+}
+function updatePeople(dt) {
+  const f = mode === 'drive' ? P : W;
+  for (const p of people) p.visible = Math.hypot(p.position.x - f.x, p.position.z - f.z) < 70;
+  mechanics.forEach((m, i) => {
+    const side = (i ? -1 : 1) * (car.halfW + .7), working = fixing > 0;
+    const to = working ? { x: P.x + Math.cos(P.h) * side, z: P.z - Math.sin(P.h) * side } : m;
+    const dx = to.x - m.p.position.x, dz = to.z - m.p.position.z, d = Math.hypot(dx, dz), step = Math.min(d, 9 * dt);
+    if (d > .05) { m.p.position.x += dx / d * step; m.p.position.z += dz / d * step; m.p.rotation.y = Math.atan2(dx, dz); }
+    else m.p.rotation.y = working ? Math.atan2(P.x - m.p.position.x, P.z - m.p.position.z) : m.h;
+    m.p.animate(dt, working && d <= .05, false);
+  });
+  people.forEach(p => { if (p.visible && !mechanics.some(m => m.p === p)) p.animate(dt, false, false); });
+  if (fixing > 0) { fixing -= dt; if (fixing <= 0) repaired(); }
 }
 
 /* ---------- taxi and delivery jobs ---------- */
