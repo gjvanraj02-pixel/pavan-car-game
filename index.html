@@ -102,7 +102,7 @@ nav { background: rgba(15,23,42,.95); padding: 14px 20px; display: flex; justify
 </nav>
 
 <main class="hero">
-  <div class="badge">OPEN WORLD 3D</div>
+  <div class="badge">METRO CITY · NAYA VERSION 3</div>
   <h1>Car &amp; Mega Cash Simulator</h1>
   <p>Drive the city, finish deliveries, drift for bonus cash and buy faster cars.</p>
   <div class="game-card">
@@ -607,6 +607,7 @@ function checkShowroom() {
   inShowroom = inside;
 }
 function buildWorld() {
+  if (save.cityVer !== 2) { save.town = 0; save.cityVer = 2; store(); }   // everyone starts in the new city once
   CURVY = !save.town;
   if (CURVY) layoutCurvy();
   scene = new THREE.Scene();

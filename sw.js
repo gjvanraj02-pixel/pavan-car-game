@@ -9,7 +9,7 @@ self.addEventListener('activate', e => { e.waitUntil(self.clients.claim()); });
 self.addEventListener('fetch', e => {
   if (e.request.method !== 'GET') return;
   const ours = new URL(e.request.url).origin === location.origin;
-  const fresh = () => fetch(e.request).then(r => {
+  const fresh = () => fetch(ours ? e.request.url : e.request, ours ? { cache: 'no-cache' } : undefined).then(r => {
     if (r.ok) { const copy = r.clone(); caches.open(CACHE).then(c => c.put(e.request, copy)); }
     return r;
   });
