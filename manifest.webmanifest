@@ -1,6 +1,6 @@
 {
-  "name": "Toofan City Drive",
-  "short_name": "Toofan Drive",
+  "name": "Indian Simulator",
+  "short_name": "Indian Sim",
   "description": "Open world 3D car game",
   "start_url": "./",
   "scope": "./",
