@@ -102,7 +102,7 @@ nav { background: rgba(15,23,42,.95); padding: 14px 20px; display: flex; justify
 </nav>
 
 <main class="hero">
-  <div class="badge">METRO CITY · NAYA VERSION 3</div>
+  <div class="badge">METRO CITY · NAYA VERSION 4</div>
   <h1>Car &amp; Mega Cash Simulator</h1>
   <p>Drive the city, finish deliveries, drift for bonus cash and buy faster cars.</p>
   <div class="game-card">
@@ -630,18 +630,12 @@ function buildWorld() {
   scene.add(sun, sun.target);
 
   const skin = (mesh, map, extra) => { mesh.material = new THREE.MeshStandardMaterial(Object.assign({ map, roughness: .85 }, extra)); return mesh; };
-  groundMesh = skin(box(520, 1, 520, 0, 0, -.55, 0), canvasTex(256, noise('#2f5d34', 2500), 40, 40));
+  groundMesh = skin(box(520, 1, 520, 0, 0, -.55, 0), canvasTex(256, noise(CURVY ? '#80858f' : '#2f5d34', 2500), 40, 40));
 
-  if (THREE.Reflector) {   // planar reflection, seen through the wet road
-    mirror = new THREE.Reflector(new THREE.PlaneGeometry(494, 494), { textureWidth: 512, textureHeight: 512, color: 0x777777 });
-    mirror.rotation.x = -Math.PI / 2;
-    mirror.position.y = -.02;
-    scene.add(mirror);
-  }
   const towers = [];
   if (CURVY) curvyWorld();
   else {
-  const wet = { transparent: true, opacity: .8, roughness: .5 };
+  const wet = { roughness: .85 };
   const roadA = canvasTex(256, noise('#2b303b', 3000), 1, 35), roadB = canvasTex(256, noise('#2b303b', 3000), 35, 1);
   const dashV = [], dashH = [];
   for (let i = -4; i <= 4; i++) {
@@ -2107,7 +2101,7 @@ function setCity(town) {
   for (const o of treeBits) o.visible = !beach;
   for (const o of beachBits) o.visible = beach;
   for (const t of pavements) t.material.color.setHex(old ? 0xe0a882 : beach ? 0xd1d5db : 0xffffff);
-  groundMesh.material.color.setHex(old ? 0xe8c07d : beach ? 0xaeb4bd : 0xffffff);
+  groundMesh.material.color.setHex(old ? 0xe8c07d : 0xffffff);
   DAY.sky = old ? 0xf3c6a0 : beach ? 0x93c5fd : 0x8ec5ee;
   $('cityBtn').textContent = ['🌆 Metro City', '🏙️ Modern City', '🏰 Gulabi Nagar'][town];
 }
