@@ -140,7 +140,7 @@ nav { background: rgba(15,23,42,.95); padding: 14px 20px; display: flex; justify
       <button class="icon-btn" id="mapBtn">🗺️ Map</button>
       <button class="icon-btn" id="soundBtn">🔊 Sound</button>
       <button class="icon-btn" id="lightBtn">💡 Light Auto</button>
-      <button class="icon-btn" id="cityBtn">🏝️ Samundar City</button>
+      <button class="icon-btn" id="cityBtn">🌆 Metro City</button>
       <button class="icon-btn" id="camBtn">🎥 Camera</button>
       <button class="icon-btn" id="gfxBtn">✨ Gfx High</button>
       <button class="icon-btn" id="fullBtn">⛶ Full Screen</button>
@@ -2105,10 +2105,10 @@ function setCity(town) {
   for (const o of oldBits) o.visible = old;
   for (const o of treeBits) o.visible = !beach;
   for (const o of beachBits) o.visible = beach;
-  for (const t of pavements) t.material.color.setHex(old ? 0xe0a882 : beach ? 0xf5deb0 : 0xffffff);
-  groundMesh.material.color.setHex(old ? 0xe8c07d : beach ? 0xd8f5a0 : 0xffffff);
-  DAY.sky = old ? 0xf3c6a0 : beach ? 0x6fd0ff : 0x8ec5ee;
-  $('cityBtn').textContent = ['🏝️ Samundar City', '🏙️ Modern City', '🏰 Gulabi Nagar'][town];
+  for (const t of pavements) t.material.color.setHex(old ? 0xe0a882 : beach ? 0xd1d5db : 0xffffff);
+  groundMesh.material.color.setHex(old ? 0xe8c07d : beach ? 0xaeb4bd : 0xffffff);
+  DAY.sky = old ? 0xf3c6a0 : beach ? 0x93c5fd : 0x8ec5ee;
+  $('cityBtn').textContent = ['🌆 Metro City', '🏙️ Modern City', '🏰 Gulabi Nagar'][town];
 }
 $('cityBtn').onclick = () => {
   if (!scene) return;
@@ -2119,71 +2119,51 @@ $('cityBtn').onclick = () => {
   toast($('cityBtn').textContent + ' aa gaye');
 };
 
-/* ---------- Samundar City: an island town with houses, palms and the sea ---------- */
+/* ---------- Metro City: winding roads, tower blocks and parks ---------- */
 const beachBits = [], towerBits = [], treeBits = [], houseWalls = [];
-function buildBeachCity(towers) {
+function buildBeachCity(towers) {          // the winding-road city: tower blocks, shop fronts, parks
   const add = (geo, mat, list, shadow) => { const m = instanced(geo, mat, list, shadow); beachBits.push(m); return m; };
-  const pick = (list, n) => list[((n % list.length) + list.length) % list.length];
-  const house = (wall, night) => canvasTex(256, (g, s) => {
-    g.fillStyle = night ? '#000' : wall; g.fillRect(0, 0, s, s);
-    for (const x of [28, 164]) {
-      g.fillStyle = night ? '#ffcf7a' : '#ffffff'; g.fillRect(x, 60, 64, 74);
-      if (!night) { g.fillStyle = '#2b6cb0'; g.fillRect(x + 6, 66, 24, 62); g.fillRect(x + 34, 66, 24, 62); }
-    }
-    g.fillStyle = night ? '#000' : '#6b3f22'; g.fillRect(106, 140, 44, 116);
+  const looks = [['#9fb4c7', '#e8eef5', '#27476e'], ['#c8694a', '#f3e2d3', '#3b2f4a'], ['#e7dcc3', '#8d7b5f', '#31546b'],
+    ['#4b6584', '#cfd8e3', '#132238'], ['#d9d9de', '#6b7280', '#1f6f8b']];
+  const parks = towers.filter((t, i) => i % 11 === 5), lots = towers.filter((t, i) => i % 11 !== 5);
+  const roofs = [], plinth = [], shops = [], tanks = [];
+  looks.forEach(([wall, frame, glass], k) => {
+    [11, 17, 26].forEach((h, n) => {
+      const set = lots.filter((t, i) => i % 5 === k && (i * 7 + k) % 3 === n);
+      if (!set.length) return;
+      const rows = Math.round(h / 4);
+      const mat = new THREE.MeshStandardMaterial({ map: canvasTex(256, facadeArt(wall, frame, glass, '#ffd27a'), 1, rows),
+        emissiveMap: canvasTex(256, facadeArt('#000', '#000', '#000', '#ffcf7a', true), 1, rows), emissive: 0xffffff, emissiveIntensity: .1, roughness: .6, metalness: .2 });
+      houseWalls.push(mat);
+      add(new THREE.BoxGeometry(11, h, 11), mat, set.map(t => ({ x: t.x, y: h / 2, z: t.z })), true);
+      for (const t of set) { roofs.push({ x: t.x, y: h + .3, z: t.z }); tanks.push({ x: t.x + 2.4, y: h + 1.5, z: t.z - 2.4 }); }
+    });
   });
-  const body = new THREE.MeshStandardMaterial({ map: house('#ffffff', false), emissiveMap: house('#000', true), emissive: 0xffffff, emissiveIntensity: .1, roughness: .85 });
-  houseWalls.push(body);
-  const paints = [0xfde68a, 0xfca5a5, 0x93c5fd, 0x86efac, 0xf9a8d4, 0xfdba74, 0xffffff];
-  const tall = towers.map((t, i) => (i % 3 === 0 ? 8 : 4.6));
-  for (const h of [4.6, 8]) {
-    const set = towers.map((t, i) => ({ x: t.x, y: h / 2, z: t.z, color: pick(paints, i * 5 + 2), h: tall[i] })).filter(t => t.h === h);
-    if (set.length) add(new THREE.BoxGeometry(9.6, h, 8.6), body, set, true);
+  lots.forEach((t, i) => {
+    plinth.push({ x: t.x, y: .12, z: t.z });
+    shops.push({ x: t.x, y: 3.1, z: t.z, color: [0xdc2626, 0x2563eb, 0x16a34a, 0xf59e0b, 0x7c3aed][i % 5] });
+  });
+  add(new THREE.BoxGeometry(14, .2, 14), std(0x9ca3af, 0, .95), plinth);
+  add(new THREE.BoxGeometry(11.8, .8, 11.8), new THREE.MeshStandardMaterial({ roughness: .6 }), shops, true);   // shop sign band
+  add(new THREE.BoxGeometry(11.6, .6, 11.6), std(0x475569, 0, .9), roofs, true);
+  add(new THREE.CylinderGeometry(1.2, 1.2, 2, 10), std(0x334155, .2, .7), tanks, true);
+  /* parks between the buildings, and trees along the pavements */
+  add(new THREE.BoxGeometry(14, .24, 14), std(0x4d9e4a, 0, 1), parks.map(t => ({ x: t.x, y: .12, z: t.z })));
+  const trees = palmSpots.slice();
+  for (const t of parks) for (const [x, z] of [[-4, -4], [4, -4], [-4, 4], [4, 4], [0, 0]]) trees.push([t.x + x, t.z + z]);
+  add(new THREE.CylinderGeometry(.22, .34, 3, 8), std(0x7c5a3a, 0, .9), trees.map(([x, z]) => ({ x, y: 1.5, z })), true);
+  add(new THREE.SphereGeometry(1.9, 10, 8), std(0x2f855a, 0, .9), trees.map(([x, z]) => ({ x, y: 4.3, z })), true);
+  /* more towers far away, so the city carries on to the horizon */
+  const far = [];
+  for (let i = 0; i < 110; i++) {
+    const a = i / 110 * Math.PI * 2, r = 300 + (i * 37 % 90), h = 22 + (i * 53 % 46);
+    const x = clamp(Math.cos(a) * r * 1.4, -r, r), z = clamp(Math.sin(a) * r * 1.4, -r, r);
+    far.push({ x, y: h / 2, z, h, color: [0x8ea3bd, 0xb8a99a, 0x6f86a6, 0xc7ccd4][i % 4] });
   }
-  add(new THREE.ConeGeometry(7.6, 3.4, 4).rotateY(Math.PI / 4), new THREE.MeshStandardMaterial({ roughness: .7 }),
-    towers.map((t, i) => ({ x: t.x, y: tall[i] + 1.7, z: t.z, color: pick([0xb45309, 0xc2410c, 0x1d4ed8, 0x15803d, 0x9f1239], i * 3 + 1) })), true);
-  /* compound wall, the same size as the area you cannot drive into */
-  const white = std(0xf8fafc, 0, .9), sideA = [], sideB = [], lawn = [], palms = [];
-  for (const t of towers) {
-    for (const e of [-6.8, 6.8]) { sideA.push({ x: t.x, y: .7, z: t.z + e }); sideB.push({ x: t.x + e, y: .7, z: t.z }); }
-    lawn.push({ x: t.x, y: .14, z: t.z });
-    palms.push([t.x - 5.6, t.z + 5.6], [t.x + 5.6, t.z - 5.6]);
-  }
-  add(new THREE.BoxGeometry(14, 1.2, .35), white, sideA);
-  add(new THREE.BoxGeometry(.35, 1.2, 14), white, sideB);
-  add(new THREE.BoxGeometry(13.6, .1, 13.6), std(0x4ade80, 0, 1), lawn);
-  /* palm trees: in every garden and along the pavements */
-  palms.push(...palmSpots);
-  add(new THREE.CylinderGeometry(.18, .32, 6.4, 8), std(0x8b6b43, 0, .9), palms.map(([x, z]) => ({ x, y: 3.2, z })), true);
-  const leaf = new THREE.ConeGeometry(.55, 3.4, 4).scale(1, 1, .18).translate(0, 1.7, 0).rotateZ(-1.85);
-  for (let k = 0; k < 6; k++) add(leaf.clone().rotateY(k * Math.PI / 3), std(0x16a34a, 0, .8), palms.map(([x, z]) => ({ x, y: 6.5, z })));
-  /* sea and beach all around the island, with boats, hills and a lighthouse */
-  const water = new THREE.MeshStandardMaterial({ color: 0x0e9fc4, roughness: .15, metalness: .5 });
-  const sand = std(0xf2d59a, 0, 1);
-  const slab = (w, d, mat, x, y, z) => beachBits.push(part(new THREE.BoxGeometry(w, .1, d), mat, x, y, z, scene));
-  for (const e of [-1, 1]) {
-    slab(524, 14, sand, 0, -.01, e * 255);
-    slab(14, 496, sand, e * 255, -.01, 0);
-    slab(1400, 440, water, 0, -.02, e * 482);
-    slab(440, 524, water, e * 482, -.02, 0);
-  }
-  const hulls = [], sails = [], hills = [];
-  for (let i = 0; i < 24; i++) {
-    const a = i / 24 * Math.PI * 2, r = 285 + (i % 4) * 9;
-    const x = clamp(Math.cos(a) * r * 1.5, -r, r), z = clamp(Math.sin(a) * r * 1.5, -r, r);
-    hulls.push({ x, y: .7, z, color: pick([0xdc2626, 0xf8fafc, 0x1d4ed8], i) });
-    sails.push({ x, y: 4.4, z, color: pick([0xffffff, 0xfde047], i) });
-    hills.push({ x: Math.cos(a) * 430, y: 14, z: Math.sin(a) * 430 });
-  }
-  add(new THREE.BoxGeometry(7, 1.4, 2.6), new THREE.MeshStandardMaterial({ roughness: .6 }), hulls);
-  add(new THREE.ConeGeometry(2.2, 6, 3).scale(1, 1, .12), new THREE.MeshStandardMaterial({ roughness: .8 }), sails);
-  add(new THREE.ConeGeometry(60, 70 , 7), std(0x3f7d5a, 0, 1), hills);
-  const band = (y, h, r, color) => beachBits.push(part(new THREE.CylinderGeometry(r, r + .5, h, 20), std(color, 0, .7), -268, y, -268, scene));
-  for (let i = 0; i < 6; i++) band(3 + i * 6, 6, 5.6 - i * .5, i % 2 ? 0xffffff : 0xdc2626);
-  beachBits.push(part(new THREE.SphereGeometry(3, 20, 14), new THREE.MeshBasicMaterial({ color: 0xfff1a8 }), -268, 39, -268, scene));
+  for (const b of far) add(new THREE.BoxGeometry(18, b.h, 18), std(b.color, .1, .7), [b]);
 }
 
-/* ---------- Samundar City: winding roads on an island ---------- */
+/* ---------- Metro City: winding roads ---------- */
 let CURVY = false, houseSpots = [], lampSpots = [], palmSpots = [], driveways = [];
 const ROADS = [], NODES = [];
 const loopPoints = (n, f) => Array.from({ length: n + 1 }, (_, i) => f(i % n / n * Math.PI * 2));
