@@ -657,7 +657,9 @@ function addShowroom() {
   buildings.push({ x: 30, z: 48, hx: 17, hz: .5 }, { x: 30, z: 35, hx: 16, hz: .15 }, { x: 13.5, z: 41.5, hx: .5, hz: 7 }, { x: 46.5, z: 41.5, hx: .5, hz: 7 });
   for (const o of scene.children.slice(firstPart)) { o.position.x += ZONE.x - 30; o.position.z += ZONE.z - 22; }
   for (const b of buildings.slice(firstWall)) { b.x += ZONE.x - 30; b.z += ZONE.z - 22; }
-  for (const e of [-251, 251]) buildings.push({ x: e, z: 0, hx: 5, hz: 260 }, { x: 0, z: e, hx: 260, hz: 5 });
+  for (const e of [-1, 1]) buildings.push({ x: 0, z: e * 251, hx: 260, hz: 5 },
+    { x: e * 251, z: 205, hx: 5, hz: 55 }, { x: e * 251, z: -205, hx: 5, hz: 55 },            // open in the middle: roads lead out
+    { x: e * 398, z: 155, hx: 150, hz: 5 }, { x: e * 398, z: -155, hx: 150, hz: 5 }, { x: e * 548, z: 0, hx: 5, hz: 155 });
 }
 
 function checkShowroom() {
@@ -671,7 +673,7 @@ function buildWorld() {
   if (CURVY) layoutCurvy();
   scene = new THREE.Scene();
   scene.background = new THREE.Color(0x2b3358);
-  scene.fog = new THREE.Fog(0x2b3358, 80, 300);
+  scene.fog = new THREE.Fog(0x2b3358, 90, 430);
   camera = new THREE.PerspectiveCamera(65, innerWidth / innerHeight, .1, 800);
   renderer = new THREE.WebGLRenderer({ antialias: true });
   renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
@@ -721,6 +723,7 @@ function buildWorld() {
     pavements.push(skin(box(46, .2, 46, 0, cx, .02, cz), tiles));
     if (((i === 0 || i === -1) && j === 0) || (i === 0 && j === -1) || garageBlock(i, j)) continue;   // showroom, garage and stall blocks
     for (const ox of [-10, 10]) for (const oz of [-10, 10]) {
+      if (Math.abs(cx + ox - WASH.x) < 18 && Math.abs(cz + oz - WASH.z) < 18) continue;
       if (oz > 0 && STALL_SPOTS.some(t => t[0] === i && t[1] === j && t[2] * 10 === ox)) continue;
       const h = [12, 20, 32][Math.floor(Math.random() * 3)];
       towers.push({ x: cx + ox, y: h / 2, z: cz + oz, h, color: colors[Math.floor(Math.random() * colors.length)] });
@@ -743,6 +746,7 @@ function buildWorld() {
   addGarage();
   addStalls();
   addPeople();
+  addOutdoors();
   initSmoke();
   addHeadlights();
   addHeadlightPool();
@@ -990,7 +994,7 @@ function renderShop() {
 
 /* ---------- update ---------- */
 function hitBuilding(x, z, r) {
-  return Math.abs(x) > 245 || Math.abs(z) > 245 ||
+  return Math.abs(x) > 540 || Math.abs(z) > (Math.abs(x) > 245 ? 150 : 245) ||
     buildings.some(b => Math.abs(x - b.x) < b.hx + r && Math.abs(z - b.z) < b.hz + r);
 }
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -1007,6 +1011,7 @@ function drive(dt) {
   P.turn = s;
 
   const slow = n => P.v = Math.sign(P.v) * Math.max(0, Math.abs(P.v) - n * dt);
+  P.burn = !!(brake && gas && Math.abs(P.v) < 12);       // brake held + accelerator: burnout
   if (brake) slow(55);                                   // brake beats everything
   else if (back) { if (P.v > 0) slow(c.acc * 2); else P.v -= c.acc * .6 * dt; }
   else if (gas) P.v += c.acc * dt;
@@ -1014,6 +1019,7 @@ function drive(dt) {
   const health = 1 - damageOf(save.car) * .0045;   // a damaged car is slower
   P.v = clamp(P.v, -10, c.top * health);
   P.cool = Math.max(0, (P.cool || 0) - dt);
+  if (!brake && (gas || back || Math.abs(P.v) > 1)) P.v -= Math.sin(P.pitch || 0) * 11 * dt;
   const driftLimit = Math.max(16, c.top * .42);                 // tyres sliding sideways lose speed
   if (drift && P.v > driftLimit) P.v = Math.max(driftLimit, P.v - (c.acc + 24) * dt);
 
@@ -1039,7 +1045,11 @@ function drive(dt) {
       P.x += (P.x - wall.x) / d * 4 * dt; P.z += (P.z - wall.z) / d * 4 * dt; P.v *= .5;
     }
   }
-  P.skid = Math.abs(P.v) > 8 && ((drift && Math.abs(s) > .2) || (brake && Math.abs(P.v) > 18));
+  P.skid = P.burn || (Math.abs(P.v) > 8 && ((drift && Math.abs(s) > .2) || (brake && Math.abs(P.v) > 18)));
+  if (P.burn && s) {                                      // steering during a burnout spins the car (donut)
+    const h = P.h - s * 1.8 * dt;
+    if (!carHit(P.x, P.z, h)) P.h = h;
+  }
 
   if (drift && Math.abs(s) > .2 && P.v > 14) driftCash += dt * 120;
   else if (driftCash >= 20) { earn(Math.round(driftCash), 'drift bonus'); driftCash = 0; }
@@ -1120,7 +1130,7 @@ $('cmdBox').addEventListener('submit', e => {
 });
 
 function update(dt) {
-  if (meal) P.v = 0; else if (mode !== 'drive') walk(dt); else if (fixing > 0) { P.v = 0; P.skid = false; } else drive(dt);
+  if (meal) P.v = 0; else if (mode !== 'drive') walk(dt); else if (fixing > 0 || washing > 0) { P.v = 0; P.skid = P.burn = false; } else drive(dt);
   checkShowroom();
   checkGarage();
   checkStalls();
@@ -1129,8 +1139,12 @@ function update(dt) {
   if (passenger && passenger.visible) passenger.animate(dt, false, false);
   car.position.set(P.x, 0, P.z);
   car.rotation.y = P.h;
+  outdoors(dt);
+  settle();
+  if (mode !== 'drive' || fixing > 0 || meal) P.burn = false;
   spinWheels(car, mode === 'drive' ? P.v : 0, P.turn || 0, dt);
-  person.position.set(W.x, W.y, W.z);
+  if (P.burn) for (const w of car.wheels) if (!w.front) w.spin.rotation.x += 23 * dt;   // rear tyres spin on the spot
+  person.position.set(W.x, W.y + groundY(W.x, W.z), W.z);
   person.rotation.y = W.h;
   person.animate(dt, W.crouch, W.y > 0);
 
@@ -1160,8 +1174,9 @@ function update(dt) {
   if (mission) updateJob(dt);
 
   const f = mode === 'drive' ? P : W;
-  sun.position.set(f.x + 40, 80, f.z + 25);
-  sun.target.position.set(f.x, 0, f.z);
+  const high = groundY(f.x, f.z);
+  sun.position.set(f.x + 40, high + 80, f.z + 25);
+  sun.target.position.set(f.x, high, f.z);
   const views = mode === 'drive' ? [[11, 5], [20, 12], [.2, 2.3]] : [[7, 4], [14, 9], [.2, 2.6]];
   const [back, up] = views[camView];
   look.idle += dt;
@@ -1172,9 +1187,10 @@ function update(dt) {
   const yaw = mode === 'walk' ? W.cam : f.h + look.yaw;
   const eye = mode === 'walk' && camView === 2 ? W.y - (W.crouch ? .6 : 0) : 0;
   const want = new THREE.Vector3(f.x - Math.sin(yaw) * back * zoom, Math.max(1.5, (up + look.pitch) * (.45 + .55 * zoom)), f.z - Math.cos(yaw) * back * zoom);
-  if (camView === 2) camera.position.set(f.x + Math.sin(yaw) * .6, up + eye, f.z + Math.cos(yaw) * .6);
+  want.y = Math.max(want.y + high, groundY(want.x, want.z) + 1.5);
+  if (camView === 2) camera.position.set(f.x + Math.sin(yaw) * .6, up + eye + high, f.z + Math.cos(yaw) * .6);
   else camera.position.lerp(want, 1 - Math.pow(.002, dt));
-  camera.lookAt(f.x + Math.sin(yaw) * 8, 1.8 + eye - (camView === 2 ? look.pitch * .6 : 0), f.z + Math.cos(yaw) * 8);
+  camera.lookAt(f.x + Math.sin(yaw) * 8, high + 1.8 + eye - (camView === 2 ? look.pitch * .6 : 0), f.z + Math.cos(yaw) * 8);
   updateCamera();
   if (meal) updateMeal(dt);
 }
@@ -1183,7 +1199,7 @@ function hud() {
   if (save.unlimited) save.cash = 1e12;
   const v = mode === 'drive' ? P.v : 0;
   $('cashText').textContent = '₹' + (save.unlimited ? '∞' : save.cash.toLocaleString('en-IN'));
-  $('damageText').textContent = '🔧 ' + (100 - damageOf(save.car)) + '%';
+  $('damageText').textContent = '🔧 ' + (100 - damageOf(save.car)) + '%' + (dirtOf(save.car) > .05 ? ' 🟤 ' + Math.round(dirtOf(save.car) * 100) + '%' : '');
   $('energyText').textContent = '⚡ ' + Math.round(energy) + '%';
   $('speedText').textContent = Math.round(Math.abs(v) * 3.6) + ' km/h';
   $('gearText').textContent = v < -.5 ? 'R' : v < .5 ? 'N' : Math.min(6, 1 + Math.floor(v / CARS[save.car].top * 6));
@@ -1263,7 +1279,7 @@ function navigate(dt) {
   if (routeTimer <= 0) { routeTimer = .25; showRoute(); }
 }
 function drawBigMap() {
-  const g = $('bigMap').getContext('2d'), X = x => 300 - x * 1.15, Y = z => 300 - z * 1.15;
+  const g = $('bigMap').getContext('2d'), X = x => 300 - x * .55, Y = z => 300 - z * .55;
   const line = (pts, color, width) => {
     g.strokeStyle = color; g.lineWidth = width; g.beginPath();
     pts.forEach((p, i) => i ? g.lineTo(X(p.x), Y(p.z)) : g.moveTo(X(p.x), Y(p.z)));
@@ -1277,7 +1293,10 @@ function drawBigMap() {
     line([{ x: -240, z: i * 60 }, { x: 240, z: i * 60 }], '#64748b', 12);
   }
   if (route.length) line(route, '#22d3ee', 7);
-  g.font = '26px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillStyle = '#365314'; g.beginPath(); g.arc(X(HILL.x), Y(HILL.z), HILL.r * .55, 0, 7); g.fill();
+  g.fillStyle = '#78350f'; g.fillRect(X(MUD.x1), Y(MUD.z1), (MUD.x1 - MUD.x0) * .55, (MUD.z1 - MUD.z0) * .55);
+  g.font = '18px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText('🏔️', X(HILL.x), Y(HILL.z)); g.fillText('🟤', X(-334), Y(0)); g.fillText('🚿', X(WASH.x), Y(WASH.z));
   g.fillText('🏪', X(ZONE.x), Y(ZONE.z));
   for (const b of GARAGES) g.fillText('🔧', X(b.x), Y(b.z));
   for (const s of STALLS) g.fillText(s.icon, X(s.x), Y(s.z));
@@ -1296,7 +1315,7 @@ function openMap() {
 }
 const closeMap = () => $('mapModal').style.display = 'none';
 $('bigMap').addEventListener('pointerdown', e => {
-  const el = $('bigMap'), [dx, dy] = offset(e, el), k = 600 / el.offsetWidth / 1.15;
+  const el = $('bigMap'), [dx, dy] = offset(e, el), k = 600 / el.offsetWidth / .55;
   const p = onRoad(-dx * k, -dy * k);
   pin = { x: p.x, z: p.z };
   const found = showRoute();
@@ -1342,6 +1361,7 @@ function miniMap() {
   const bay = nearestGarage(mode === 'drive' ? P : W);
   g.fillText('🔧', clamp(X(bay.x), 30, 160), clamp(Y(bay.z), 30, 160));
   for (const s of STALLS) g.fillText(s.icon, X(s.x), Y(s.z));
+  g.fillText('🚿', X(WASH.x), Y(WASH.z)); g.fillText('🏔️', clamp(X(HILL.x), 20, 170), clamp(Y(HILL.z), 20, 170)); g.fillText('🟤', clamp(X(-334), 20, 170), clamp(Y(0), 20, 170));
   g.save(); g.translate(95, 95); g.rotate(-f.h);
   g.fillStyle = '#38bdf8'; g.beginPath(); g.moveTo(0, -12); g.lineTo(8, 9); g.lineTo(-8, 9); g.fill();
   g.restore();
@@ -1502,12 +1522,12 @@ function engineSound(paused) {
   const t = audio.currentTime, top = CARS[save.car].top, v = Math.abs(P.v), driving = mode === 'drive' && !paused;
   const gas = driving && (pedals.gas || pedals.rev || keys.w || keys.s || keys.arrowup || keys.arrowdown);
   const step = top / 5, inGear = v >= top - .5 ? 1 : (v % step) / step, gear = Math.min(4, Math.floor(v / step));
-  const rpm = v < 1 ? (gas ? .3 : 0) : .25 + inGear * .65 + gear * .06;   // pitch rises, then drops at each gear change
+  const rpm = P.burn && driving ? 1.05 : v < 1 ? (gas ? .3 : 0) : .25 + inGear * .65 + gear * .06;   // pitch rises, then drops at each gear change
   const deep = { mustang: .85, challenger: .8, bmw: .9, sher: .85, scorpio: .92, fortuner: .9, roxx: .93 }[CARS[save.car].key] || 1.05;
   snd.motor.playbackRate.setTargetAtTime((.62 + rpm * 1.9) * deep, t, .07);
   snd.filter.frequency.setTargetAtTime(320 + rpm * 1100 + (gas ? 500 : 0), t, .1);
   snd.engine.gain.setTargetAtTime(paused ? 0 : mode !== 'drive' ? .12 : .3 + (gas ? .18 : 0), t, .1);
-  snd.skid.gain.setTargetAtTime(driving && P.skid ? .12 : 0, t, .05);
+  snd.skid.gain.setTargetAtTime(driving && P.skid ? (P.burn ? .34 : .12) : 0, t, .05);
   snd.master.gain.setTargetAtTime(soundOn ? 1 : 0, t, .02);
 }
 function crashSound(power) {
@@ -1577,7 +1597,7 @@ function initSmoke() {
     r.addColorStop(0, 'rgba(255,255,255,.9)'); r.addColorStop(1, 'rgba(255,255,255,0)');
     g.fillStyle = r; g.fillRect(0, 0, s, s);
   });
-  for (let i = 0; i < 70; i++) {
+  for (let i = 0; i < 150; i++) {
     const m = new THREE.Sprite(new THREE.SpriteMaterial({ map, transparent: true, depthWrite: false, opacity: 0 }));
     m.visible = false; scene.add(m); puffs.push({ m, age: 9 });
   }
@@ -1586,15 +1606,45 @@ function puff(lx, y, lz, color, size) {
   const p = puffs[nextPuff = (nextPuff + 1) % puffs.length];
   if (!p) return;
   const s = Math.sin(P.h), c = Math.cos(P.h);
-  p.m.position.set(P.x + c * lx + s * lz, y, P.z - s * lx + c * lz);
+  p.m.position.set(P.x + c * lx + s * lz, y + (P.y || 0), P.z - s * lx + c * lz);
   p.m.material.color.setHex(color);
   p.age = 0; p.size = size; p.m.visible = true;
 }
+/* black rubber left on the road by the rear tyres */
+let marks, nextMark = 0, lastMark = '';
+function tyreMarks() {
+  car.chassis.rotation.z = P.burn && mode === 'drive' ? (Math.random() - .5) * .02 : 0;   // the body shakes in a burnout
+  if (!marks) {
+    marks = new THREE.InstancedMesh(new THREE.BoxGeometry(.34, .01, .8), new THREE.MeshBasicMaterial({ color: 0x0b0b0d, transparent: true, opacity: .55, depthWrite: false }), 240);
+    const hidden = new THREE.Object3D();
+    hidden.position.set(0, -20, 0); hidden.updateMatrix();
+    for (let i = 0; i < 240; i++) marks.setMatrixAt(i, hidden.matrix);
+    marks.frustumCulled = false;
+    scene.add(marks);
+  }
+  if (!P.skid || mode !== 'drive') return;
+  const spot = Math.round(P.x * 2) + ',' + Math.round(P.z * 2) + ',' + Math.round(P.h * 8);
+  if (spot === lastMark) return;                       // standing still: one patch is enough
+  lastMark = spot;
+  const s = Math.sin(P.h), c = Math.cos(P.h), o = new THREE.Object3D();
+  for (const side of [-1, 1]) {
+    const lx = side * (car.halfW - .25), lz = car.tail + 1;
+    o.position.set(P.x + c * lx + s * lz, .105 + (P.y || 0), P.z - s * lx + c * lz);
+    o.rotation.y = P.h;
+    o.updateMatrix();
+    marks.setMatrixAt(nextMark = (nextMark + 1) % 240, o.matrix);
+  }
+  if (marks.instanceMatrix) marks.instanceMatrix.needsUpdate = true;
+}
 function smoke(dt) {
+  tyreMarks();
   puffClock -= dt;
   if (puffClock <= 0 && mode === 'drive') {
     puffClock = .045;
-    if (P.skid) for (const side of [-1, 1]) puff(side * (car.halfW - .2), .3, car.tail + 1, 0xd1d5db, 1);
+    if (P.skid) for (const side of [-1, 1]) {
+      puff(side * (car.halfW - .2), .3, car.tail + 1, 0xd1d5db, P.burn ? 2 : 1);
+      if (P.burn) puff(side * (car.halfW + .1 + Math.random() * .5), .5, car.tail - .4 - Math.random(), 0xe5e7eb, 2.4);   // thick cloud behind
+    }
     if (damageOf(save.car) >= 50 && Math.random() < damageOf(save.car) / 120) puff(0, 1.2, car.nose - .8, damageOf(save.car) >= 80 ? 0x222222 : 0x6b7280, .7);
   }
   for (const p of puffs) {
@@ -1605,6 +1655,180 @@ function smoke(dt) {
     p.m.scale.set(s, s, 1);
     p.m.material.opacity = Math.max(0, .6 * (1 - p.age / 1.1));
   }
+}
+
+/* ---------- outside the city: Manali mountain, mud track, car wash, and mud on the car ---------- */
+const HILL = { x: 405, z: 0, r: 138, top: 16, h: 44 };
+const MUD = { x0: -400, x1: -268, z0: -80, z1: 80 };
+const WASH = { x: -222, z: 22 };
+const smooth = t => t * t * (3 - 2 * t);
+const inMud = (x, z) => x > MUD.x0 && x < MUD.x1 && z > MUD.z0 && z < MUD.z1;
+function groundY(x, z) {
+  const d = Math.hypot(x - HILL.x, z - HILL.z);
+  if (d < HILL.r) return HILL.h * smooth(clamp((HILL.r - d) / (HILL.r - HILL.top), 0, 1));
+  if (inMud(x, z)) {
+    const edge = clamp(Math.min(x - MUD.x0, MUD.x1 - x, z - MUD.z0, MUD.z1 - z) / 14, 0, 1);
+    return edge * Math.max(0, Math.sin(x * .23) * Math.sin(z * .19) + .5 * Math.sin((x + z) * .11)) * 2.1;
+  }
+  return 0;
+}
+/* a sheet of land that follows groundY, coloured point by point */
+function land(x0, x1, z0, z1, step, colourAt) {
+  const nx = Math.ceil((x1 - x0) / step), nz = Math.ceil((z1 - z0) / step), pos = [], col = [], index = [], c = new THREE.Color();
+  for (let j = 0; j <= nz; j++) for (let i = 0; i <= nx; i++) {
+    const x = x0 + (x1 - x0) * i / nx, z = z0 + (z1 - z0) * j / nz, y = groundY(x, z);
+    pos.push(x, y + .02, z);
+    c.setHex(colourAt(x, y, z, (i * 7 + j * 13) % 5));
+    col.push(c.r, c.g, c.b);
+  }
+  for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
+    const a = j * (nx + 1) + i, b = a + nx + 1;
+    index.push(a, b, a + 1, a + 1, b, b + 1);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  g.setIndex(index);
+  g.computeVertexNormals();
+  const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 }));
+  m.receiveShadow = true;
+  scene.add(m);
+}
+function signBoard(text, color, x, z, y, width) {
+  const map = canvasTex(256, (g, s) => {
+    g.fillStyle = color; g.fillRect(0, 0, s, s);
+    g.fillStyle = '#fff'; g.font = 'bold 40px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    text.split('|').forEach((line, i, all) => g.fillText(line, s / 2, s * (i + 1) / (all.length + 1), s - 16));
+  });
+  part(new THREE.BoxGeometry(.3, 3, width), new THREE.MeshBasicMaterial({ map }), x, y, z, scene);
+  for (const side of [-1, 1]) part(new THREE.CylinderGeometry(.15, .15, y, 8), std(0x475569, .5, .5), x, y / 2, z + side * (width / 2 - .3), scene);
+}
+let brushes = [], washing = 0, washIn = false, zoneName = '';
+function addOutdoors() {
+  /* flat ground out to the new places */
+  for (const x of [-345, 410]) box(x < 0 ? 180 : 300, 1, 330, x < 0 ? 0x6b5a45 : 0x5f7f52, x, -.57, 0);
+  land(HILL.x - HILL.r, HILL.x + HILL.r, -HILL.r, HILL.r, 4, (x, y, z, n) => y > 33 ? (n ? 0xf8fafc : 0xe2e8f0) : y > 24 ? (n > 2 ? 0x7c7468 : 0x8d867a) : (n > 2 ? 0x3f7a3a : 0x4c8a42));
+  land(MUD.x0, MUD.x1, MUD.z0, MUD.z1, 3, (x, y, z, n) => y < .15 ? 0x3b2a1a : n > 2 ? 0x5c4026 : 0x6e4d2e);
+  /* the winding road up the mountain */
+  const pos = [], index = [];
+  for (let i = 0; i <= 420; i++) {
+    const t = i / 420, a = Math.PI + t * Math.PI * 3.2, r = HILL.r - 3 - (HILL.r - HILL.top - 3) * t;
+    for (const side of [-4.5, 4.5]) {
+      const x = HILL.x + Math.cos(a) * (r + side), z = HILL.z + Math.sin(a) * (r + side);
+      pos.push(x, groundY(x, z) + .22, z);
+    }
+    if (i) index.push(i * 2 - 2, i * 2 - 1, i * 2, i * 2 - 1, i * 2 + 1, i * 2);
+  }
+  const road = new THREE.BufferGeometry();
+  road.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  road.setIndex(index);
+  road.computeVertexNormals();
+  scene.add(new THREE.Mesh(road, new THREE.MeshStandardMaterial({ color: 0x3f4450, roughness: .9, side: THREE.DoubleSide })));
+  /* pine trees, kept off the road */
+  const pines = [];
+  for (let i = 0; i < 260 && pines.length < 90; i++) {
+    const a = i * 2.39996, r = 30 + (i * 47 % 100), x = HILL.x + Math.cos(a) * r, z = HILL.z + Math.sin(a) * r;
+    let turn = (a - Math.PI) % (Math.PI * 2); if (turn < 0) turn += Math.PI * 2;
+    const clear = [0, 1].every(k => { const t = (turn + k * Math.PI * 2) / (Math.PI * 3.2); return t > 1 || Math.abs(r - (HILL.r - 3 - (HILL.r - HILL.top - 3) * t)) > 9; });
+    if (clear) pines.push({ x, z, y: groundY(x, z) });
+  }
+  instanced(new THREE.CylinderGeometry(.3, .45, 2.4, 8), std(0x5b3a22, 0, 1), pines.map(p => ({ x: p.x, y: p.y + 1.2, z: p.z })), true);
+  [[2.6, 3.6, 3.6], [2, 3, 5.4], [1.3, 2.4, 7]].forEach(([r, h, y]) => instanced(new THREE.ConeGeometry(r, h, 10), std(0x1f5130, 0, .95), pines.map(p => ({ x: p.x, y: p.y + y, z: p.z })), true));
+  for (const p of pines) buildings.push({ x: p.x, z: p.z, hx: .5, hz: .5 });
+  signBoard('MANALI|⛰️ 3 km upar', '#14532d', 264, 12, 4.2, 10);
+  signBoard('KICHAD|OFF ROAD', '#78350f', -262, 12, 4.2, 10);
+  signBoard('WELCOME|MANALI TOP', '#1e3a8a', HILL.x + 9, HILL.z, HILL.h + 4, 9);
+  buildings.push({ x: HILL.x + 9, z: HILL.z, hx: .4, hz: 4.6 });
+  /* car wash: drive in from the road */
+  const { x, z } = WASH, wall = std(0x0ea5e9, .2, .5);
+  for (const side of [-1, 1]) {
+    part(new THREE.BoxGeometry(.6, 4.4, 9), wall, x + side * 4.6, 2.2, z, scene);
+    buildings.push({ x: x + side * 4.6, z, hx: .35, hz: 4.5 });
+    const brush = part(new THREE.CylinderGeometry(.85, .85, 3.4, 14), std(side < 0 ? 0x2563eb : 0xdc2626, 0, 1), x + side * 3.4, 2, z, scene);
+    for (let k = 0; k < 8; k++) part(new THREE.BoxGeometry(.12, 3.2, 2.1), std(0xf8fafc, 0, 1), 0, 0, 0, brush).rotation.y = k * Math.PI / 8;
+    brushes.push(brush);
+  }
+  part(new THREE.BoxGeometry(10, .4, 9), std(0xf1f5f9, 0, .7), x, 4.6, z, scene);
+  part(new THREE.BoxGeometry(9, .12, 14), std(0x64748b, 0, .8), x, .05, z - 4, scene);
+  const map = canvasTex(256, (g, s) => {
+    g.fillStyle = '#0369a1'; g.fillRect(0, 0, s, s);
+    g.fillStyle = '#fff'; g.font = 'bold 40px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText('🚿 CAR WASH', s / 2, s * .35, s - 12); g.fillText('₹100', s / 2, s * .68);
+  });
+  part(new THREE.BoxGeometry(10, 1.8, .3), new THREE.MeshBasicMaterial({ map }), x, 5.7, z - 4.6, scene);
+}
+/* ---- mud on the car ---- */
+const mudLevel = { value: 0 };
+const dirtOf = i => (save.dirt || {})[i] || 0;
+function setDirt(v) { save.dirt = save.dirt || {}; save.dirt[save.car] = clamp(v, 0, 1); }
+function muddyShader(shader) {
+  shader.uniforms.uMud = mudLevel;
+  shader.vertexShader = 'varying vec3 vMud;\n' + shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vMud = transformed;');
+  shader.fragmentShader = 'uniform float uMud;\nvarying vec3 vMud;\n' +
+    'float mudHash(vec3 p){ return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }\n' +
+    'float mudNoise(vec3 p){ vec3 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f);\n' +
+    ' float a = mix(mix(mudHash(i), mudHash(i+vec3(1,0,0)), f.x), mix(mudHash(i+vec3(0,1,0)), mudHash(i+vec3(1,1,0)), f.x), f.y);\n' +
+    ' float b = mix(mix(mudHash(i+vec3(0,0,1)), mudHash(i+vec3(1,0,1)), f.x), mix(mudHash(i+vec3(0,1,1)), mudHash(i+vec3(1,1,1)), f.x), f.y);\n' +
+    ' return mix(a, b, f.z); }\n' +
+    shader.fragmentShader.replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n' +
+      ' float low = 1.0 - smoothstep(0.2, 1.7, vMud.y);\n' +
+      ' float n = mudNoise(vMud * 3.0) * 0.65 + mudNoise(vMud * 11.0) * 0.35;\n' +
+      ' float mud = smoothstep(0.0, 0.12, n - (1.0 - uMud * (0.45 + 0.45 * low)));\n' +
+      ' diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.23, 0.14, 0.06) * (0.7 + 0.6 * mudNoise(vMud * 23.0)), mud);\n' +
+      ' roughnessFactor = mix(roughnessFactor, 1.0, mud); metalnessFactor *= 1.0 - mud;');
+}
+function paintMud() {
+  car.traverse(o => {
+    for (const m of [].concat(o.material || [])) if (m.isMeshStandardMaterial && !m.userData.muddy) {
+      m.userData.muddy = true; m.onBeforeCompile = muddyShader; m.needsUpdate = true;
+    }
+  });
+  mudLevel.value = dirtOf(save.car);
+}
+let mudClock = 0;
+function outdoors(dt) {
+  const f = mode === 'drive' ? P : W;
+  const here = inMud(f.x, f.z) ? '🟤 Kichad: off-road!' : Math.hypot(f.x - HILL.x, f.z - HILL.z) < HILL.r ? '🏔️ Manali' : '';
+  if (here && here !== zoneName) toast(here);
+  zoneName = here;
+  const v = mode === 'drive' ? Math.abs(P.v) : 0;
+  if (v > 1) setDirt(dirtOf(save.car) + dt * v * (inMud(P.x, P.z) ? .009 : groundY(P.x, P.z) > .5 ? .0012 : .00008));
+  if (inMud(P.x, P.z) && mode === 'drive') {
+    const top = Math.max(13, CARS[save.car].top * .4);                    // mud holds the car back
+    if (v > top) P.v -= Math.sign(P.v) * Math.min(v - top, 45 * dt);
+    mudClock -= dt;
+    if (v > 4 && mudClock <= 0) {
+      mudClock = .05;
+      for (const side of [-1, 1]) puff(side * car.halfW, .4, car.tail + .8, 0x5c4026, .7);
+    }
+  }
+  /* car wash */
+  const inside = mode === 'drive' && Math.hypot(P.x - WASH.x, P.z - WASH.z) < 3.5;
+  if (inside && !washIn) {
+    if (dirtOf(save.car) < .05) toast('✨ Car pehle se saaf hai');
+    else if (save.cash < 100) toast('Car wash ke liye ₹100 chahiye');
+    else { save.cash -= 100; washing = 4; P.v = 0; store(); toast('🚿 Dhulai chalu... ₹100'); }
+  }
+  washIn = inside;
+  if (washing > 0) {
+    washing -= dt;
+    brushes.forEach((b, i) => { b.rotation.y += dt * (i ? -12 : 12); });
+    if (Math.random() < dt * 30) puff((Math.random() - .5) * 3, .6 + Math.random() * 1.4, (Math.random() - .5) * 4, 0xffffff, .5);
+    setDirt(dirtOf(save.car) - dt * .27);
+    if (washing <= 0) { setDirt(0); store(); toast('✨ Car chamak gayi!'); }
+  }
+  paintMud();
+}
+/* sit the car on the slope: height and tilt */
+function settle() {
+  const s = Math.sin(P.h), c = Math.cos(P.h), at = (side, along) => groundY(P.x + c * side + s * along, P.z - s * side + c * along);
+  const front = at(0, 1.7), back = at(0, -1.7), right = at(1, 0), left = at(-1, 0);
+  P.y = Math.max(groundY(P.x, P.z), (front + back) / 2);
+  P.pitch = Math.atan2(front - back, 3.4);
+  car.rotation.order = 'YXZ';
+  car.position.y = P.y;
+  car.rotation.x = -P.pitch;
+  car.rotation.z = Math.atan2(right - left, 2);
 }
 
 /* ---------- repair garage ---------- */
@@ -1955,6 +2179,7 @@ function updateSky(dt) {
   headPool.visible = on && mode !== undefined;
   headPool.material.opacity = .25 + .55 * n;
   headPool.position.set(0, .16, car.nose + 9.6);
+  if ((P.y || 0) > .3) headPool.visible = false;
   for (const b of beams) {
     const own = b.userData.beam;
     b.visible = highGfx && (own ? on : n > .15);
@@ -2072,8 +2297,8 @@ function updateCamera() {
   const u = cockpit ? cockpit.userData : { eyeY: 1.6, seat: -.45 }, s = Math.sin(P.h), c = Math.cos(P.h), ez = -.12;
   if (u.wheel) u.wheel.rotation.z = (P.turn || 0) * 1.6;
   const x = P.x + c * u.seat + s * ez, z = P.z - s * u.seat + c * ez, yaw = P.h + look.yaw;
-  camera.position.set(x, u.eyeY, z);
-  camera.lookAt(x + Math.sin(yaw) * 8, u.eyeY - 1.15 - look.pitch * .4, z + Math.cos(yaw) * 8);
+  camera.position.set(x, u.eyeY + (P.y || 0), z);
+  camera.lookAt(x + Math.sin(yaw) * 8, u.eyeY + (P.y || 0) - 1.15 + Math.sin(P.pitch || 0) * 8 - look.pitch * .4, z + Math.cos(yaw) * 8);
 }
 
 /* ---------- city details and the two city styles ---------- */
@@ -2213,7 +2438,7 @@ function buildBeachCity(towers) {          // the winding-road city: tower block
     const x = clamp(Math.cos(a) * r * 1.4, -r, r), z = clamp(Math.sin(a) * r * 1.4, -r, r);
     far.push({ x, y: h / 2, z, h, color: [0x8ea3bd, 0xb8a99a, 0x6f86a6, 0xc7ccd4][i % 4] });
   }
-  for (const b of far) add(new THREE.BoxGeometry(18, b.h, 18), std(b.color, .1, .7), [b]);
+  for (const b of far.filter(b => Math.abs(b.x) < 260 || Math.abs(b.z) > 165)) add(new THREE.BoxGeometry(18, b.h, 18), std(b.color, .1, .7), [b]);
 }
 
 /* ---------- Metro City: winding roads ---------- */
@@ -2234,6 +2459,8 @@ function makeRoads() {
       return polar(27 + (end - 27) * t, a);
     }));
   }
+  ROADS.push([{ x: -266, z: 0 }, { x: -180, z: 0 }]);          // to the mud track
+  ROADS.push([{ x: 200, z: 0 }, { x: 268, z: 0 }]);            // to Manali
   /* join the roads into one network, adding a node wherever two cross */
   const cuts = ROADS.map(r => r.slice(1).map(() => []));
   const node = p => {
@@ -2306,8 +2533,8 @@ function layoutCurvy() {
   const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
   const points = [];
   for (const r of ROADS) for (let i = 1; i < r.length; i++) for (let t = 0; t < 1; t += .2) points.push({ x: r[i - 1].x + (r[i].x - r[i - 1].x) * t, z: r[i - 1].z + (r[i].z - r[i - 1].z) * t });
-  const taken = [[-11, 11, -11, 11]];                       // the fountain
-  const free = (x0, x1, z0, z1, gap) => Math.max(Math.abs(x0), Math.abs(x1), Math.abs(z0), Math.abs(z1)) < 240 &&
+  const taken = [[-11, 11, -11, 11], [-236, -208, 7, 36]];   // the fountain and the car wash
+  const free = (x0, x1, z0, z1, gap) => Math.max(Math.abs(x0), Math.abs(x1), Math.abs(z0), Math.abs(z1)) < 240 && !(z0 < 10 && z1 > -10 && (x1 > 180 || x0 < -180)) &&
     !taken.some(t => x0 < t[1] && x1 > t[0] && z0 < t[3] && z1 > t[2]) &&
     !points.some(p => p.x > x0 - gap && p.x < x1 + gap && p.z > z0 - gap && p.z < z1 + gap);
   const spots = [];
