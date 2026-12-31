@@ -125,7 +125,7 @@ nav { display: none; }
   <button class="play-btn" id="friendsBtn">👥 DOSTO KE SATH</button>
   <button class="play-btn" id="installBtn">📲 INSTALL</button>
   <p id="installHelp" style="display:none;font-size:12px;margin-top:8px;line-height:1.5">Chrome me ⋮ menu kholo, phir <b>Add to Home screen</b> ya <b>Install app</b> dabao.</p>
-  <div class="ver">v13</div>
+  <div class="ver">v14</div>
 </main>
 
 <div id="friendsModal" style="display:none;position:fixed;inset:0;z-index:999;background:rgba(9,13,22,.95);color:#fff;text-align:center;padding:24px 16px;overflow-y:auto">
@@ -154,6 +154,8 @@ nav { display: none; }
     <div class="hud-pill" id="timeText">☀️ Din</div>
     <div class="hud-pill" id="energyText">⚡ 0%</div>
     <div class="mission-pill" id="missionText"></div>
+    <button class="hud-pill" id="raceBtn" style="display:none;pointer-events:auto;cursor:pointer;background:#b45309">🏁 RACE SHURU</button>
+    <div class="mission-pill" id="raceText"></div>
   </div>
   <div id="earnToast"></div>
   <button class="icon-btn" id="spawnBtn">🚘 Spawn Car</button>
@@ -1284,6 +1286,8 @@ function update(dt) {
   npcTraffic(dt);
   npcWalkers(dt);
   friendsTick(dt);
+  raceTick(dt);
+  $('raceBtn').style.display = isHost && room && Object.keys(lobby).length && !race ? 'block' : 'none';
 
   if (mission) updateJob(dt);
 
@@ -1472,6 +1476,7 @@ function miniMap() {
     dot(95 + dx * s, 95 + dy * s, '#facc15', 9);
   }
   for (const t of traffic) dot(X(t.x), Y(t.z), '#f87171', 4);
+  if (race) dot(X(race.x), Y(race.z), '#fde047', 10);
   for (const f of Object.values(friends)) if (f.mesh && f.mesh.visible) dot(X(f.x), Y(f.z), '#a855f7', 8);
   if (mode === 'walk') dot(X(P.x), Y(P.z), '#22c55e', 7);
   g.font = '24px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
@@ -3291,6 +3296,9 @@ function addLink(c) {
     if (msg.t === 's' || msg.t === 'n') { lobby[id] = String(msg.name || 'Dost').slice(0, 12); showRoom(); }
     if (msg.t === 's') gotState(id, msg);
     else if (msg.t === 'h') { if (running) horn(); }
+    else if (msg.t === 'race' && !isHost && Array.isArray(msg.grid)) beginRace(msg, msg.grid.indexOf(peer.id) + 1);
+    else if (msg.t === 'finish' && isHost) raceWinner(c.peer, String(msg.name || 'Dost').slice(0, 12));
+    else if (msg.t === 'winner' && !isHost) showWinner(msg.who, msg.name);
     else if (msg.t === 'bye') dropFriend(id);
   });
   c.on('close', () => {
@@ -3327,6 +3335,67 @@ function nameTag(text) {
   scene.add(tag);
   return tag;
 }
+/* ---------- race with friends: the room maker starts it and decides who finished first ---------- */
+let race = null;
+function raceText(msg) { const box = $('raceText'); box.textContent = msg; box.style.display = msg ? 'block' : 'none'; }
+function startRace() {
+  if (!isHost || !room) return toast('Sirf room banane wala race shuru kar sakta hai');
+  if (!Object.keys(lobby).length) return toast('Pehle kisi dost ko jodo');
+  if (mode !== 'drive') return toast('Pehle car me baitho');
+  const far = npcNodes.filter(n => { const d = Math.hypot(n.x - P.x, n.z - P.z); return d > 220 && d < 450; });
+  const goal = pick(far.length ? far : npcNodes);
+  const msg = { t: 'race', town: save.town || 0, x: P.x, z: P.z, h: P.h, gx: goal.x, gz: goal.z, grid: Object.keys(lobby) };
+  netSend(msg);
+  beginRace(msg, 0);
+}
+function beginRace(m, slot) {
+  if (!running || mode !== 'drive') return toast('🏁 Race shuru hui! Car me baith kar agli race me judo');
+  if (!m.town !== !(save.town || 0)) return toast('🏁 Race dusri city me hai. City badlo.');
+  endRace();
+  const h = num(m.h, 1e5), back = slot * 6;                       // line up behind the room maker
+  const x = num(m.x) - Math.sin(h) * back, z = num(m.z) - Math.cos(h) * back;
+  const free = !carHit(x, z, h);
+  Object.assign(P, { x: free ? x : num(m.x), z: free ? z : num(m.z), h, v: 0, slide: 0 });
+  lastSpot = null;
+  const flag = new THREE.Mesh(new THREE.CylinderGeometry(6, 6, 40, 24, 1, true),
+    new THREE.MeshBasicMaterial({ color: 0xfde047, transparent: true, opacity: .35, side: THREE.DoubleSide, depthWrite: false }));
+  flag.position.set(num(m.gx), groundY(num(m.gx), num(m.gz)) + 20, num(m.gz));
+  scene.add(flag);
+  race = { x: num(m.gx), z: num(m.gz), wait: 3, time: 0, done: false, over: false, flag };
+}
+function raceTick(dt) {
+  if (!race) return;
+  if (race.wait > 0) {
+    race.wait -= dt; P.v = 0;
+    return raceText('🏁 Taiyaar... ' + Math.max(1, Math.ceil(race.wait)));
+  }
+  race.time += dt;
+  if (race.over) { if ((race.over -= dt) <= 0) endRace(); return; }
+  const left = Math.hypot(race.x - P.x, race.z - P.z);
+  if (!race.done && mode === 'drive' && left < 8) {
+    race.done = true;
+    if (isHost) raceWinner(peer.id, myName()); else netSend({ t: 'finish', name: myName() });
+  }
+  if (!race.over) raceText('🏁 Peele pillar tak pahuncho: ' + Math.round(left) + ' m · ' + race.time.toFixed(1) + ' s');
+  if (race.time > 180) endRace();
+}
+function raceWinner(who, name) {                                        // room maker only: first one counts
+  if (!race || race.over) return;
+  netSend({ t: 'winner', who, name });
+  showWinner(who, name);
+}
+function showWinner(who, name) {
+  if (!race) return;
+  race.over = 6;
+  raceText('🏆 ' + String(name).slice(0, 12) + ' jeet gaya!');
+  if (who === peer.id) earn(2000, 'race jeeta');
+}
+function endRace() {
+  if (race) scene.remove(race.flag);
+  race = null;
+  raceText('');
+}
+
 /* draw friends' cars and people, smoothly following what their phones report */
 function friendsTick(dt) {
   for (const [id, f] of Object.entries(friends)) {
@@ -3373,6 +3442,7 @@ function showRoom() {
   $('shareBtn').style.display = $('leaveBtn').style.display = 'inline-block';
 }
 function leaveRoom() {
+  if (race) endRace();
   const old = peer;
   peer = null; links = []; room = ''; isHost = false;
   clearInterval(sendTimer);
@@ -3435,6 +3505,7 @@ $('modeBtn').addEventListener('pointerdown', e => {
   save.gearMode = order[(order.indexOf(save.gearMode || 'normal') + 1) % order.length];
   store(); hud(); toast(driveMode().name + ' mode');
 });
+$('raceBtn').addEventListener('pointerdown', e => { e.stopPropagation(); startRace(); });
 $('hornBtn').addEventListener('pointerdown', () => { horn(); netSend({ t: 'h' }); });
 $('jumpBtn').addEventListener('pointerdown', jump);
 $('crouchBtn').addEventListener('pointerdown', toggleCrouch);
