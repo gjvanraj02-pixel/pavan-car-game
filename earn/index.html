@@ -121,7 +121,7 @@ nav { display: none; }
   <div class="tri"></div>
   <div class="byline">by Pavan Goswami</div>
   <button class="play-btn" id="playBtn">START DRIVING</button>
-  <div class="ver">v7</div>
+  <div class="ver">v9</div>
 </main>
 
 <section id="gameSection">
@@ -659,7 +659,8 @@ function addShowroom() {
   for (const b of buildings.slice(firstWall)) { b.x += ZONE.x - 30; b.z += ZONE.z - 22; }
   for (const e of [-1, 1]) buildings.push({ x: 0, z: e * 251, hx: 260, hz: 5 },
     { x: e * 251, z: 205, hx: 5, hz: 55 }, { x: e * 251, z: -205, hx: 5, hz: 55 },            // open in the middle: roads lead out
-    { x: e * 398, z: 155, hx: 150, hz: 5 }, { x: e * 398, z: -155, hx: 150, hz: 5 }, { x: e * 548, z: 0, hx: 5, hz: 155 });
+    { x: -398, z: e * 155, hx: 150, hz: 5 }, { x: 546, z: e * 277, hx: 296, hz: 5 });
+  buildings.push({ x: -548, z: 0, hx: 5, hz: 155 }, { x: 843, z: 0, hx: 5, hz: 277 });
 }
 
 function checkShowroom() {
@@ -673,8 +674,8 @@ function buildWorld() {
   if (CURVY) layoutCurvy();
   scene = new THREE.Scene();
   scene.background = new THREE.Color(0x2b3358);
-  scene.fog = new THREE.Fog(0x2b3358, 90, 430);
-  camera = new THREE.PerspectiveCamera(65, innerWidth / innerHeight, .1, 800);
+  scene.fog = new THREE.Fog(0x2b3358, 120, 620);
+  camera = new THREE.PerspectiveCamera(65, innerWidth / innerHeight, .3, 2000);
   renderer = new THREE.WebGLRenderer({ antialias: true });
   renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
   renderer.setSize(innerWidth, innerHeight);
@@ -743,8 +744,11 @@ function buildWorld() {
   scene.add(person);
   if (!CURVY) addScenery();
   addShowroom();
+  addStops();
+  const builtFrom = scene.children.length;
   addGarage();
   addStalls();
+  for (const o of scene.children.slice(builtFrom)) o.position.y += bareY(o.position.x, o.position.z);   // stops up the hill
   addPeople();
   addOutdoors();
   initSmoke();
@@ -994,7 +998,7 @@ function renderShop() {
 
 /* ---------- update ---------- */
 function hitBuilding(x, z, r) {
-  return Math.abs(x) > 540 || Math.abs(z) > (Math.abs(x) > 245 ? 150 : 245) ||
+  return x > 838 || x < -540 || Math.abs(z) > (x > 245 ? 272 : x < -245 ? 150 : 245) ||
     buildings.some(b => Math.abs(x - b.x) < b.hx + r && Math.abs(z - b.z) < b.hz + r);
 }
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -1279,7 +1283,7 @@ function navigate(dt) {
   if (routeTimer <= 0) { routeTimer = .25; showRoute(); }
 }
 function drawBigMap() {
-  const g = $('bigMap').getContext('2d'), X = x => 300 - x * .55, Y = z => 300 - z * .55;
+  const g = $('bigMap').getContext('2d'), X = x => 300 - (x - 220) * .47, Y = z => 300 - z * .47;
   const line = (pts, color, width) => {
     g.strokeStyle = color; g.lineWidth = width; g.beginPath();
     pts.forEach((p, i) => i ? g.lineTo(X(p.x), Y(p.z)) : g.moveTo(X(p.x), Y(p.z)));
@@ -1293,8 +1297,8 @@ function drawBigMap() {
     line([{ x: -240, z: i * 60 }, { x: 240, z: i * 60 }], '#64748b', 12);
   }
   if (route.length) line(route, '#22d3ee', 7);
-  g.fillStyle = '#365314'; g.beginPath(); g.arc(X(HILL.x), Y(HILL.z), HILL.r * .55, 0, 7); g.fill();
-  g.fillStyle = '#78350f'; g.fillRect(X(MUD.x1), Y(MUD.z1), (MUD.x1 - MUD.x0) * .55, (MUD.z1 - MUD.z0) * .55);
+  g.fillStyle = '#365314'; g.beginPath(); g.arc(X(HILL.x), Y(HILL.z), HILL.r * .47, 0, 7); g.fill();
+  g.fillStyle = '#78350f'; g.fillRect(X(MUD.x1), Y(MUD.z1), (MUD.x1 - MUD.x0) * .47, (MUD.z1 - MUD.z0) * .47);
   g.font = '18px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
   g.fillText('🏔️', X(HILL.x), Y(HILL.z)); g.fillText('🟤', X(-334), Y(0)); g.fillText('🚿', X(WASH.x), Y(WASH.z));
   g.fillText('🏪', X(ZONE.x), Y(ZONE.z));
@@ -1315,8 +1319,8 @@ function openMap() {
 }
 const closeMap = () => $('mapModal').style.display = 'none';
 $('bigMap').addEventListener('pointerdown', e => {
-  const el = $('bigMap'), [dx, dy] = offset(e, el), k = 600 / el.offsetWidth / .55;
-  const p = onRoad(-dx * k, -dy * k);
+  const el = $('bigMap'), [dx, dy] = offset(e, el), k = 600 / el.offsetWidth / .47;
+  const p = onRoad(220 - dx * k, -dy * k);
   pin = { x: p.x, z: p.z };
   const found = showRoute();
   drawBigMap();
@@ -1658,26 +1662,68 @@ function smoke(dt) {
 }
 
 /* ---------- outside the city: Manali mountain, mud track, car wash, and mud on the car ---------- */
-const HILL = { x: 405, z: 0, r: 138, top: 16, h: 44 };
+const HILL = { x: 560, z: 0, r: 260, top: 34, h: 128, turns: 3.2 };
 const MUD = { x0: -400, x1: -268, z0: -80, z1: 80 };
 const WASH = { x: -222, z: 22 };
 const smooth = t => t * t * (3 - 2 * t);
 const inMud = (x, z) => x > MUD.x0 && x < MUD.x1 && z > MUD.z0 && z < MUD.z1;
-function groundY(x, z) {
+/* the mountain road spirals from the city side up to the summit */
+const hillRadius = t => HILL.r - 3 - (HILL.r - HILL.top - 3) * t;
+const hillHeight = d => HILL.h * smooth(clamp((HILL.r - d) / (HILL.r - HILL.top), 0, 1));
+function hillPoint(t, out = 0) {
+  const a = Math.PI + t * Math.PI * HILL.turns, r = hillRadius(t) + out;
+  return { x: HILL.x + Math.cos(a) * r, z: HILL.z + Math.sin(a) * r };
+}
+/* flat places beside the road: tea stops and the hill garage */
+const PADS = [[.156, -14, 17], [.469, 15, 21], [.781, -14, 17]].map(([t, out, r]) => {
+  const p = hillPoint(t);
+  return { x: p.x, z: p.z + (t === .469 ? 15 : -14), r, y: hillHeight(hillRadius(t)), road: p };
+});
+/* how flat the land is here (0..1) and at what height */
+function level(x, z) {
+  let w = 0, y = 0;
   const d = Math.hypot(x - HILL.x, z - HILL.z);
-  if (d < HILL.r) return HILL.h * smooth(clamp((HILL.r - d) / (HILL.r - HILL.top), 0, 1));
+  let turn = (Math.atan2(z - HILL.z, x - HILL.x) - Math.PI) % (Math.PI * 2);
+  if (turn < 0) turn += Math.PI * 2;
+  for (let k = -1; k < 3; k++) {                         // k = -1 covers the flat just before the road starts
+    let t = (turn + k * Math.PI * 2) / (Math.PI * HILL.turns);
+    if (t < -.03) continue;
+    if (t > 1) break;
+    t = Math.max(0, t);
+    const near = clamp((18 - Math.abs(d - hillRadius(t))) / 10, 0, 1);
+    if (near > w) { w = near; y = hillHeight(hillRadius(t)); }
+  }
+  for (const p of PADS) {
+    const near = clamp((p.r + 9 - Math.hypot(x - p.x, z - p.z)) / 9, 0, 1);
+    if (near > 0 && near >= w * .999) { y = near >= 1 ? p.y : y * (1 - near) + p.y * near; w = Math.max(w, near); }
+  }
+  return { w, y };
+}
+function bareY(x, z) {
+  const d = Math.hypot(x - HILL.x, z - HILL.z);
+  if (d < HILL.r) {
+    const rough = clamp((HILL.r - d) / 45, 0, 1) * clamp((d - HILL.top) / 30, 0, 1);
+    const rock = rough * Math.max(-2, 7 * Math.sin(x * .043) * Math.sin(z * .051) + 4 * Math.sin(x * .097 + z * .071) + 2 * Math.sin(x * .19 - z * .16));
+    const wild = Math.max(0, hillHeight(d) + rock * 1.6), f = level(x, z);
+    return wild * (1 - f.w) + f.y * f.w;
+  }
   if (inMud(x, z)) {
     const edge = clamp(Math.min(x - MUD.x0, MUD.x1 - x, z - MUD.z0, MUD.z1 - z) / 14, 0, 1);
     return edge * Math.max(0, Math.sin(x * .23) * Math.sin(z * .19) + .5 * Math.sin((x + z) * .11)) * 2.1;
   }
   return 0;
 }
+/* where wheels and feet rest: a little higher on the tarmac, so nothing sinks into the road */
+function groundY(x, z) {
+  const y = bareY(x, z);
+  return Math.hypot(x - HILL.x, z - HILL.z) < HILL.r ? y + .14 * clamp((level(x, z).w - .5) * 3, 0, 1) : y;
+}
 /* a sheet of land that follows groundY, coloured point by point */
 function land(x0, x1, z0, z1, step, colourAt) {
   const nx = Math.ceil((x1 - x0) / step), nz = Math.ceil((z1 - z0) / step), pos = [], col = [], index = [], c = new THREE.Color();
   for (let j = 0; j <= nz; j++) for (let i = 0; i <= nx; i++) {
-    const x = x0 + (x1 - x0) * i / nx, z = z0 + (z1 - z0) * j / nz, y = groundY(x, z);
-    pos.push(x, y + .02, z);
+    const x = x0 + (x1 - x0) * i / nx, z = z0 + (z1 - z0) * j / nz, y = bareY(x, z);
+    pos.push(x, y - .03, z);
     c.setHex(colourAt(x, y, z, (i * 7 + j * 13) % 5));
     col.push(c.r, c.g, c.b);
   }
@@ -1703,19 +1749,34 @@ function signBoard(text, color, x, z, y, width) {
   part(new THREE.BoxGeometry(.3, 3, width), new THREE.MeshBasicMaterial({ map }), x, y, z, scene);
   for (const side of [-1, 1]) part(new THREE.CylinderGeometry(.15, .15, y, 8), std(0x475569, .5, .5), x, y / 2, z + side * (width / 2 - .3), scene);
 }
-let brushes = [], washing = 0, washIn = false, zoneName = '';
+let brushes = [], washing = 0, washIn = false, zoneName = '', snowfall;
+/* the stops on the way up: added to the city's own stalls and garages */
+function addStops() {
+  if (STALLS.some(s => s.hill)) return;
+  const maggie = { name: 'Maggie Point', icon: '🍜', color: 0xd97706, menu: [['🍜 Plain Maggie', 40, 40], ['🧀 Cheese Maggie', 70, 60], ['🌶️ Masala Maggie', 50, 50]] };
+  const chai = Object.assign({}, KINDS[0], { name: 'Pahadi Chai' });
+  for (const p of [PADS[0], PADS[2]]) [maggie, chai].forEach((k, i) =>
+    STALLS.push(Object.assign({}, k, { x: p.x + (i ? 6 : -6), z: p.road.z - 10, inside: false, hill: true })));
+  GARAGES.push({ x: PADS[1].x, z: PADS[1].z, hill: true });
+}
 function addOutdoors() {
   /* flat ground out to the new places */
-  for (const x of [-345, 410]) box(x < 0 ? 180 : 300, 1, 330, x < 0 ? 0x6b5a45 : 0x5f7f52, x, -.57, 0);
-  land(HILL.x - HILL.r, HILL.x + HILL.r, -HILL.r, HILL.r, 4, (x, y, z, n) => y > 33 ? (n ? 0xf8fafc : 0xe2e8f0) : y > 24 ? (n > 2 ? 0x7c7468 : 0x8d867a) : (n > 2 ? 0x3f7a3a : 0x4c8a42));
+  for (const [x, w, d, c] of [[-345, 180, 330, 0x6b5a45], [555, 620, 600, 0x5f7f52]]) box(w, 1, d, c, x, -.57, 0);
+  land(HILL.x - HILL.r, HILL.x + HILL.r, -HILL.r, HILL.r, 3.5, (x, y, z, n) => {
+    const line = y + 8 * Math.sin(x * .11) * Math.sin(z * .13) + 4 * Math.sin((x - z) * .27);   // ragged snow line
+    const patch = Math.sin(x * .031 + 2 * Math.sin(z * .023)) + Math.sin(z * .041);                // large soft patches
+    if (line > 94) return patch > 0 ? 0xf8fafc : 0xe4ebf4;
+    if (line > 66) return patch > .4 ? 0x6f675e : 0x827a6f;
+    if (y < 1) return 0x5f7f52;
+    return patch > .9 ? 0x6b6a48 : patch > 0 ? 0x3b753a : 0x336a35;
+  });
   land(MUD.x0, MUD.x1, MUD.z0, MUD.z1, 3, (x, y, z, n) => y < .15 ? 0x3b2a1a : n > 2 ? 0x5c4026 : 0x6e4d2e);
   /* the winding road up the mountain */
   const pos = [], index = [];
-  for (let i = 0; i <= 420; i++) {
-    const t = i / 420, a = Math.PI + t * Math.PI * 3.2, r = HILL.r - 3 - (HILL.r - HILL.top - 3) * t;
-    for (const side of [-4.5, 4.5]) {
-      const x = HILL.x + Math.cos(a) * (r + side), z = HILL.z + Math.sin(a) * (r + side);
-      pos.push(x, groundY(x, z) + .22, z);
+  for (let i = 0; i <= 640; i++) {
+    for (const side of [-5, 5]) {
+      const p = hillPoint(i / 640, side);
+      pos.push(p.x, bareY(p.x, p.z) + .11, p.z);
     }
     if (i) index.push(i * 2 - 2, i * 2 - 1, i * 2, i * 2 - 1, i * 2 + 1, i * 2);
   }
@@ -1724,21 +1785,83 @@ function addOutdoors() {
   road.setIndex(index);
   road.computeVertexNormals();
   scene.add(new THREE.Mesh(road, new THREE.MeshStandardMaterial({ color: 0x3f4450, roughness: .9, side: THREE.DoubleSide })));
-  /* pine trees, kept off the road */
-  const pines = [];
-  for (let i = 0; i < 260 && pines.length < 90; i++) {
-    const a = i * 2.39996, r = 30 + (i * 47 % 100), x = HILL.x + Math.cos(a) * r, z = HILL.z + Math.sin(a) * r;
-    let turn = (a - Math.PI) % (Math.PI * 2); if (turn < 0) turn += Math.PI * 2;
-    const clear = [0, 1].every(k => { const t = (turn + k * Math.PI * 2) / (Math.PI * 3.2); return t > 1 || Math.abs(r - (HILL.r - 3 - (HILL.r - HILL.top - 3) * t)) > 9; });
-    if (clear) pines.push({ x, z, y: groundY(x, z) });
+  for (const p of PADS) part(new THREE.CylinderGeometry(p.r, p.r, .1, 36), std(0x8b8378, 0, 1), p.x, p.y + .05, p.z, scene);
+  /* yellow marker stones along the edge */
+  const stones = [];
+  for (let i = 4; i < 200; i++) { const p = hillPoint(i / 200, 6.4); if (PADS.every(q => Math.hypot(p.x - q.x, p.z - q.z) > q.r)) stones.push({ x: p.x, y: bareY(p.x, p.z) + .45, z: p.z }); }
+  instanced(new THREE.BoxGeometry(.5, .9, .5), std(0xfacc15, 0, .8), stones);
+  /* pine forest, kept off the road */
+  const pines = [], clearOfRoad = (x, z) => level(x, z).w === 0;
+  for (let i = 1; i < 1400 && pines.length < 520; i++) {
+    const a = i * 2.39996, r = HILL.top + 6 + (i * 97 % (HILL.r - HILL.top - 14)), x = HILL.x + Math.cos(a) * r, z = HILL.z + Math.sin(a) * r;
+    const y = bareY(x, z);
+    if (y < 88 && clearOfRoad(x, z) && clearOfRoad(x + 3, z) && clearOfRoad(x - 3, z)) pines.push({ x, y, z });
   }
-  instanced(new THREE.CylinderGeometry(.3, .45, 2.4, 8), std(0x5b3a22, 0, 1), pines.map(p => ({ x: p.x, y: p.y + 1.2, z: p.z })), true);
-  [[2.6, 3.6, 3.6], [2, 3, 5.4], [1.3, 2.4, 7]].forEach(([r, h, y]) => instanced(new THREE.ConeGeometry(r, h, 10), std(0x1f5130, 0, .95), pines.map(p => ({ x: p.x, y: p.y + y, z: p.z })), true));
+  instanced(new THREE.CylinderGeometry(.35, .55, 3, 7), std(0x5b3a22, 0, 1), pines.map(p => ({ x: p.x, y: p.y + 1.2, z: p.z })));
+  [[3.2, 4.6, 4.4, 0x1c4a2b], [2.5, 4, 6.8, 0x215733], [1.6, 3.2, 8.9, 0x28653b]].forEach(([r, h, y, c]) =>
+    instanced(new THREE.ConeGeometry(r, h, 9), std(c, 0, .95), pines.map(p => ({ x: p.x, y: p.y + y, z: p.z }))));
   for (const p of pines) buildings.push({ x: p.x, z: p.z, hx: .5, hz: .5 });
-  signBoard('MANALI|⛰️ 3 km upar', '#14532d', 264, 12, 4.2, 10);
+  /* rocks */
+  const rocks = [];
+  for (let i = 1; i < 500 && rocks.length < 120; i++) {
+    const a = i * 1.7, r = HILL.top + 10 + (i * 61 % (HILL.r - HILL.top - 20)), x = HILL.x + Math.cos(a) * r, z = HILL.z + Math.sin(a) * r;
+    if (clearOfRoad(x, z)) rocks.push({ x, y: bareY(x, z) + .5, z });
+  }
+  instanced(new THREE.DodecahedronGeometry(1.5), std(0x78716c, 0, 1), rocks);
+  /* wooden pahadi houses with sloping roofs */
+  const homes = [];
+  for (let i = 0; i < 60 && homes.length < 18; i++) {
+    const t = .03 + i * .0157, p = hillPoint(t, i % 2 ? 15 : -15);
+    if (PADS.some(q => Math.hypot(p.x - q.x, p.z - q.z) < q.r + 9) || homes.some(h => Math.hypot(h.x - p.x, h.z - p.z) < 22)) continue;
+    homes.push({ x: p.x, z: p.z, y: bareY(p.x, p.z), color: [0xb91c1c, 0x15803d, 0x1d4ed8, 0xc2410c][i % 4] });
+  }
+  for (const h of homes) {
+    part(new THREE.BoxGeometry(7.4, 3, 7.4), std(0x78716c, 0, 1), h.x, h.y, h.z, scene);                 // stone base
+    part(new THREE.BoxGeometry(6.6, 3.6, 6.6), std(0x9a6b3f, 0, .9), h.x, h.y + 3.2, h.z, scene);
+    part(new THREE.ConeGeometry(5.8, 3.2, 4), std(h.color, .2, .6), h.x, h.y + 6.6, h.z, scene).rotation.y = Math.PI / 4;
+    part(new THREE.BoxGeometry(6.8, 1, 1.4), new THREE.MeshBasicMaterial({ color: 0xffd58a }), h.x, h.y + 3.4, h.z, scene);   // lit windows
+    buildings.push({ x: h.x, z: h.z, hx: 3.6, hz: 3.6 });
+  }
+  /* welcome gate and prayer flags over the road */
+  const gate = hillPoint(.012);
+  const banner = canvasTex(512, (g, s) => {
+    g.fillStyle = '#7f1d1d'; g.fillRect(0, 0, s, s);
+    g.fillStyle = '#fef3c7'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.save(); g.translate(s / 2, s / 2); g.scale(1, 5); g.font = 'bold 46px sans-serif'; g.fillText('MANALI ME SWAGAT HAI', 0, 0, s - 20); g.restore();
+  });
+  const across = (t, height, build) => {
+    const a = hillPoint(t, -7.5), b = hillPoint(t, 7.5), y = bareY(hillPoint(t).x, hillPoint(t).z);
+    for (const p of [a, b]) { part(new THREE.CylinderGeometry(.35, .45, height, 8), std(0x7c4a21, 0, .9), p.x, y + height / 2, p.z, scene); buildings.push({ x: p.x, z: p.z, hx: .4, hz: .4 }); }
+    build(a, b, y + height);
+  };
+  across(.012, 7.5, (a, b, y) => {
+    part(new THREE.BoxGeometry(.4, 2.2, 15.6), new THREE.MeshBasicMaterial({ map: banner }), (a.x + b.x) / 2, y, (a.z + b.z) / 2, scene)
+      .rotation.y = Math.atan2(b.x - a.x, b.z - a.z);
+  });
+  const flags = [0x2563eb, 0xf8fafc, 0xdc2626, 0x16a34a, 0xfacc15].map(c => new THREE.MeshBasicMaterial({ color: c, side: THREE.DoubleSide }));
+  for (const t of [.1, .24, .36, .55, .66, .72, .9, .99]) across(t, 7, (a, b, y) => {
+    for (let i = 1; i < 16; i++) part(new THREE.BoxGeometry(.6, .7, .08), flags[i % 5], a.x + (b.x - a.x) * i / 16, y - .4 - Math.sin(i / 16 * Math.PI) * .8, a.z + (b.z - a.z) * i / 16, scene)
+      .rotation.y = Math.atan2(-(b.z - a.z), b.x - a.x);
+  });
+  signBoard('MANALI|⛰️ seedha upar', '#14532d', 272, 13, 4.2, 10);
   signBoard('KICHAD|OFF ROAD', '#78350f', -262, 12, 4.2, 10);
-  signBoard('WELCOME|MANALI TOP', '#1e3a8a', HILL.x + 9, HILL.z, HILL.h + 4, 9);
-  buildings.push({ x: HILL.x + 9, z: HILL.z, hx: .4, hz: 4.6 });
+  signBoard('ROHTANG TOP|MANALI', '#1e3a8a', HILL.x + 12, HILL.z, HILL.h + 4, 11);
+  buildings.push({ x: HILL.x + 12, z: HILL.z, hx: .4, hz: 5.6 });
+  /* the Himalayas far behind, with snow on them */
+  const rockFar = new THREE.MeshBasicMaterial({ color: 0x5b6b86, fog: false }), snowFar = new THREE.MeshBasicMaterial({ color: 0xe8eef7, fog: false });
+  [[1050, -520, 200], [1150, -260, 270], [1000, -60, 170], [1180, 140, 300], [1060, 380, 220], [960, 560, 160], [900, -720, 150], [880, 730, 140]].forEach(([x, z, h]) => {
+    part(new THREE.ConeGeometry(h * .9, h, 9), rockFar, x, h / 2 - 8, z, scene);
+    part(new THREE.ConeGeometry(h * .9 * .36, h * .36, 9), snowFar, x, h * .82 - 7.5, z, scene);
+  });
+  /* falling snow */
+  const flakes = [];
+  for (let i = 0; i < 700; i++) flakes.push((i * 37.7 % 60) - 30, i * 13.3 % 30, (i * 71.9 % 60) - 30);
+  const air = new THREE.BufferGeometry();
+  air.setAttribute('position', new THREE.Float32BufferAttribute(flakes, 3));
+  snowfall = new THREE.Points(air, new THREE.PointsMaterial({ color: 0xffffff, size: .22, transparent: true, opacity: .85 }));
+  snowfall.frustumCulled = false;
+  snowfall.visible = false;
+  scene.add(snowfall);
   /* car wash: drive in from the road */
   const { x, z } = WASH, wall = std(0x0ea5e9, .2, .5);
   for (const side of [-1, 1]) {
@@ -1790,6 +1913,10 @@ function outdoors(dt) {
   const f = mode === 'drive' ? P : W;
   const here = inMud(f.x, f.z) ? '🟤 Kichad: off-road!' : Math.hypot(f.x - HILL.x, f.z - HILL.z) < HILL.r ? '🏔️ Manali' : '';
   if (here && here !== zoneName) toast(here);
+  if (snowfall) {
+    snowfall.visible = Math.hypot(f.x - HILL.x, f.z - HILL.z) < HILL.r;
+    if (snowfall.visible) snowfall.position.set(f.x, groundY(f.x, f.z) - 6 - (performance.now() / 350 % 8), f.z);
+  }
   zoneName = here;
   const v = mode === 'drive' ? Math.abs(P.v) : 0;
   if (v > 1) setDirt(dirtOf(save.car) + dt * v * (inMud(P.x, P.z) ? .009 : groundY(P.x, P.z) > .5 ? .0012 : .00008));
@@ -1982,15 +2109,16 @@ function updateMeal(dt) {
   m.t += dt;
   const lift = (1 - Math.cos(m.t * Math.PI * 1.6)) / 2;       // hand goes to the mouth and back
   person.visible = true;
-  person.position.set(m.x, 0, m.z);
+  const gy = groundY(m.x, m.z);
+  person.position.set(m.x, gy, m.z);
   person.rotation.y = 0;
   arm.shoulder.rotation.x = -.45 - .65 * lift;
   arm.shoulder.rotation.z = -.09 + .3 * lift;
   arm.elbow.rotation.x = -1.15 - .65 * lift;
   arm.elbow.rotation.z = .4 * lift;
   m.item.rotation.x = -(arm.shoulder.rotation.x + arm.elbow.rotation.x) - .5 * lift;
-  camera.position.set(m.x + 1, 2.7, m.z + 3.1);
-  camera.lookAt(m.x - .1, 1.95, m.z);
+  camera.position.set(m.x + 1, gy + 2.7, m.z + 3.1);
+  camera.lookAt(m.x - .1, gy + 1.95, m.z);
   if (m.t < 4) return;
   arm.elbow.remove(m.item);
   arm.shoulder.rotation.z = -.09; arm.elbow.rotation.z = 0;
@@ -2032,6 +2160,7 @@ function updatePeople(dt) {
     else m.p.rotation.y = working ? Math.atan2(P.x - m.p.position.x, P.z - m.p.position.z) : m.h;
     m.p.animate(dt, working && d <= .05, false);
   });
+  for (const p of people) p.position.y = groundY(p.position.x, p.position.z);
   people.forEach(p => { if (p.visible && !mechanics.some(m => m.p === p)) p.animate(dt, false, false); });
   if (fixing > 0) { fixing -= dt; if (fixing <= 0) repaired(); }
 }
@@ -2438,7 +2567,7 @@ function buildBeachCity(towers) {          // the winding-road city: tower block
     const x = clamp(Math.cos(a) * r * 1.4, -r, r), z = clamp(Math.sin(a) * r * 1.4, -r, r);
     far.push({ x, y: h / 2, z, h, color: [0x8ea3bd, 0xb8a99a, 0x6f86a6, 0xc7ccd4][i % 4] });
   }
-  for (const b of far.filter(b => Math.abs(b.x) < 260 || Math.abs(b.z) > 165)) add(new THREE.BoxGeometry(18, b.h, 18), std(b.color, .1, .7), [b]);
+  for (const b of far.filter(b => b.x > 250 ? Math.abs(b.z) > 300 : b.x > -260 || Math.abs(b.z) > 165)) add(new THREE.BoxGeometry(18, b.h, 18), std(b.color, .1, .7), [b]);
 }
 
 /* ---------- Metro City: winding roads ---------- */
@@ -2460,7 +2589,8 @@ function makeRoads() {
     }));
   }
   ROADS.push([{ x: -266, z: 0 }, { x: -180, z: 0 }]);          // to the mud track
-  ROADS.push([{ x: 200, z: 0 }, { x: 268, z: 0 }]);            // to Manali
+  ROADS.push([{ x: 200, z: 0 }, hillPoint(0)]);                  // to Manali
+  ROADS.push(Object.assign(Array.from({ length: 241 }, (_, i) => hillPoint(i / 240)), { hill: true }));
   /* join the roads into one network, adding a node wherever two cross */
   const cuts = ROADS.map(r => r.slice(1).map(() => []));
   const node = p => {
@@ -2615,10 +2745,10 @@ function curvyWorld() {
   const asphalt = new THREE.MeshStandardMaterial({ map: canvasTex(256, noise('#2b303b', 3000)), roughness: .6 });
   const kerb = std(0xd6d3d1, 0, .95), sandWay = std(0x9ca3af, 0, .9);
   for (const d of driveways) ribbon([{ x: d.x0, z: d.z0 }, { x: d.x1, z: d.z1 }], 5, .035, sandWay);
-  ROADS.forEach((r, k) => { ribbon(r, 19, .02 + k * .001, kerb); ribbon(r, 14, .06 + k * .002, asphalt); });
+  ROADS.forEach((r, k) => { if (r.hill) return; ribbon(r, 19, .02 + k * .001, kerb); ribbon(r, 14, .06 + k * .002, asphalt); });
   /* dashed centre line */
   const dashes = [];
-  for (const r of ROADS) for (let i = 1; i < r.length; i++) {
+  for (const r of ROADS.filter(r => !r.hill)) for (let i = 1; i < r.length; i++) {
     const a = r[i - 1], b = r[i], len = Math.hypot(b.x - a.x, b.z - a.z);
     for (let t = 0; t < len; t += 6) {
       const x = a.x + (b.x - a.x) * t / len, z = a.z + (b.z - a.z) * t / len;
