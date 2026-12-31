@@ -243,8 +243,15 @@ const CARS = [
 ];
 const PAINTS = [null, 0x101114, 0xc81e1e, 0xf8fafc, 0x2563eb, 0xfacc15, 0x16a34a, 0xec4899];
 const MODS = [
-  ['paint', '🎨 Colour', 8], ['big', '🏔️ Big tyres + lift', 2], ['lights', '💡 Roof lights', 2], ['neon', '🌈 Neon light', 4]
+  ['paint', '🎨 Colour', 8], ['rims', '🛞 Tyre + rim', 5], ['big', '🏔️ Tyre size + lift', 3], ['spoiler', '🏁 Spoiler', 4],
+  ['neon', '🌈 Niche wali light', 7], ['lights', '💡 Roof lights', 2]
 ];
+const MOD_NAMES = {
+  rims: ['Stock', 'Gold alloy', 'Red sport', 'Chrome', 'Off-road'], big: ['Stock', 'Big', 'Monster'],
+  spoiler: ['Off', 'Lip', 'Sport', 'GT wing'], neon: ['Off', 'Blue', 'Pink', 'Green', 'Red', 'Orange', 'Purple']
+};
+const NEONS = [0, 0x22d3ee, 0xd946ef, 0x4ade80, 0xff2d2d, 0xff8a00, 0x8b5cf6];
+const BIG_SCALE = [1, 1.2, 1.45], BIG_LIFT = [0, .2, .45];
 const modsOf = i => Object.assign({}, (save.mods || {})[i]);
 const KEY = 'pg_car_sim_v2';
 let save = { cash: 1000, owned: [0], car: 0 };
@@ -868,14 +875,76 @@ function buildModel(mesh, i) {
   mesh.nose = geo.nose; mesh.tail = geo.tail; mesh.halfW = geo.halfW;
   mesh.dentKey = null;
 }
+/* rims and off-road tyres sit on the wheel, so they spin with it */
+function styleWheel(mesh, i, w, style) {
+  if (w.addon) w.spin.remove(w.addon);
+  w.addon = null;
+  if (!style) return;
+  const g = w.addon = new THREE.Group(), side = Math.sign(w.at[0]) || 1, n = mesh.wheels.indexOf(w) + 1;
+  let wide = 0;
+  for (const q of modelGeo(CARS[i].key).parts) if (q.wheel === n) {
+    q.geo.computeBoundingBox();
+    wide = Math.max(wide, side > 0 ? q.geo.boundingBox.max.x : -q.geo.boundingBox.min.x);
+  }
+  wide = wide || .16;
+  const [color, metal] = [[0xd4a017, .9], [0xd11f1f, .5], [0xeef2f7, 1], [0x2b2f36, .6]][style - 1];
+  const rim = std(color, metal, .25), rubber = std(0x0c0c0e, 0, .95), r = w.r;
+  const disc = (radius, deep, mat, out) => { part(new THREE.CylinderGeometry(radius, radius, deep, 24), mat, side * out, 0, 0, g).rotation.z = Math.PI / 2; };
+  disc(r * .66, .02, rubber, wide + .005);                                       // hides the old rim
+  const spokes = style === 4 ? 6 : 5;
+  for (let k = 0; k < spokes; k++) {
+    const a = k / spokes * Math.PI * 2;
+    part(new THREE.BoxGeometry(.04, r * .56, r * (style === 3 ? .09 : .15)), rim, side * (wide + .03), Math.cos(a) * r * .32, Math.sin(a) * r * .32, g).rotation.x = a;
+  }
+  disc(r * .15, .08, rim, wide + .03);
+  part(new THREE.TorusGeometry(r * .63, r * .05, 8, 32), rim, side * (wide + .025), 0, 0, g).rotation.y = Math.PI / 2;
+  if (style === 4) for (let k = 0; k < 18; k++) {                                // chunky mud tread
+    const a = k / 18 * Math.PI * 2;
+    part(new THREE.BoxGeometry(wide * 2 + .08, r * .13, r * .19), rubber, 0, Math.cos(a) * r * .99, Math.sin(a) * r * .99, g).rotation.x = a;
+  }
+  w.spin.add(g);
+}
+/* highest point of the body near the back, so the spoiler sits on the boot or roof edge */
+function rearHeight(i, tail) {
+  let top = 0;
+  for (const q of modelGeo(CARS[i].key).parts) if (!q.wheel) {
+    const at = q.geo.attributes.position;
+    for (let v = 0; v < at.count; v++) if (at.getZ(v) < tail + .45 && Math.abs(at.getX(v)) < .6 && at.getY(v) > top) top = at.getY(v);
+  }
+  return top || 1.1;
+}
+function addSpoiler(mesh, i, style, g) {
+  const y = rearHeight(i, mesh.tail), z = mesh.tail + .25, w = mesh.halfW * 1.6;
+  const black = std(0x101114, .5, .35), high = [0, .06, .2, .42][style];
+  if (style > 1) for (const x of [-w * .32, w * .32]) part(new THREE.BoxGeometry(.08, high, .14), black, x, y + high / 2, z, g);
+  part(new THREE.BoxGeometry(w * (style === 3 ? 1.08 : .95), .06, style === 3 ? .42 : .26), style === 1 ? mesh.paint : black, 0, y + high, z - .03, g).rotation.x = -.12;
+  if (style === 3) for (const x of [-w * .55, w * .55]) part(new THREE.BoxGeometry(.05, .24, .48), black, x, y + high, z - .03, g);
+}
+/* light tubes under the car and their glow on the road */
+function addUnderglow(mesh, color, g) {
+  const tube = new THREE.MeshBasicMaterial({ color }), long = (mesh.nose - mesh.tail) * .62, mid = (mesh.nose + mesh.tail) / 2;
+  for (const x of [-1, 1]) part(new THREE.BoxGeometry(.09, .07, long), tube, x * (mesh.halfW - .06), .3, mid, g);
+  for (const z of [mesh.tail + .25, mesh.nose - .25]) part(new THREE.BoxGeometry(mesh.halfW * 1.3, .07, .09), tube, 0, .3, z, g);
+  const map = canvasTex(128, (c, s) => {
+    const r = c.createRadialGradient(s / 2, s / 2, 0, s / 2, s / 2, s / 2);
+    r.addColorStop(0, 'rgba(255,255,255,1)'); r.addColorStop(.55, 'rgba(255,255,255,.6)'); r.addColorStop(1, 'rgba(255,255,255,0)');
+    c.fillStyle = r; c.fillRect(0, 0, s, s);
+  });
+  const pool = part(new THREE.PlaneGeometry(mesh.halfW * 3.6, (mesh.nose - mesh.tail) * 1.35),
+    new THREE.MeshBasicMaterial({ color, map, transparent: true, opacity: .8, depthWrite: false, blending: THREE.AdditiveBlending }), 0, .14 - (mesh.lift || 0), mid, g);
+  pool.rotation.x = -Math.PI / 2;
+  pool.castShadow = false;
+}
 function styleCar(mesh, i) {
-  const m = modsOf(i), big = m.big ? 1.2 : 1;
+  const m = modsOf(i), big = BIG_SCALE[m.big || 0];
   if (mesh.carIndex !== i) buildModel(mesh, i);
   for (const w of mesh.wheels) {
     w.pivot.scale.set(big, big, big);
-    w.pivot.position.set(w.at[0] * (m.big ? 1.07 : 1), w.at[1] * big, w.at[2]);
+    w.pivot.position.set(w.at[0] * (1 + (big - 1) * .35), w.at[1] * big, w.at[2]);
+    styleWheel(mesh, i, w, m.rims || 0);
   }
-  mesh.chassis.position.y = m.big ? mesh.wheels[0].r * .2 : 0;
+  mesh.lift = mesh.wheels[0].r * BIG_LIFT[m.big || 0];
+  mesh.chassis.position.y = mesh.lift;
   const paint = PAINTS[m.paint || 0], own = mesh.paint.userData, map = paint === null ? own.map : null;
   if (paint === null) mesh.paint.color.copy(own.color); else mesh.paint.color.setHex(paint);
   if (mesh.paint.map !== map) { mesh.paint.map = map; mesh.paint.needsUpdate = true; }
@@ -888,10 +957,8 @@ function styleCar(mesh, i) {
     part(new THREE.BoxGeometry(.6, .14, .16), c.dark, x, roof + .08, -.1, g);
     part(new THREE.BoxGeometry(.52, .08, .04), c.head, x, roof + .08, 0, g);
   }
-  if (m.neon) {
-    const glow = new THREE.MeshBasicMaterial({ color: [0, 0x22d3ee, 0xd946ef, 0x4ade80][m.neon] });
-    for (const x of [-1, 1]) part(new THREE.BoxGeometry(.08, .05, 3), glow, x, .34, 0, g);
-  }
+  if (m.spoiler) addSpoiler(mesh, i, m.spoiler, g);
+  if (m.neon) addUnderglow(mesh, NEONS[m.neon], g);
 }
 
 /* light single-piece copy of a model, for traffic */
@@ -974,7 +1041,7 @@ function renderShop() {
     const v = now[key] || 0;
     row.innerHTML = `<h3>${label}</h3>`;
     b.className = 'buy-btn';
-    b.textContent = count > 2 ? `Style ${v + 1}/${count} ▶` : v ? 'ON' : 'OFF';
+    b.textContent = MOD_NAMES[key] ? MOD_NAMES[key][v] + ' ▶' : count > 2 ? `Style ${v + 1}/${count} ▶` : v ? 'ON' : 'OFF';
     b.disabled = save.cash < 500;
     b.onclick = () => {
       save.cash -= 500;
@@ -2181,7 +2248,7 @@ function carPhysics(dt, ground) {
   P.bobV += (-90 * P.bob - 9 * P.bobV) * dt; P.bob = clamp(P.bob + P.bobV * dt, -.07, .05);
   car.chassis.rotation.x = P.dive;
   car.chassis.rotation.z = P.roll;
-  car.chassis.position.y = (modsOf(save.car).big ? car.wheels[0].r * .2 : 0) + P.bob;
+  car.chassis.position.y = (car.lift || 0) + P.bob;
 }
 function settle(dt) {
   const s = Math.sin(P.h), c = Math.cos(P.h), at = (side, along) => groundY(P.x + c * side + s * along, P.z - s * side + c * along);
