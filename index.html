@@ -125,7 +125,7 @@ nav { display: none; }
   <button class="play-btn" id="friendsBtn">👥 DOSTO KE SATH</button>
   <button class="play-btn" id="installBtn">📲 INSTALL</button>
   <p id="installHelp" style="display:none;font-size:12px;margin-top:8px;line-height:1.5">Chrome me ⋮ menu kholo, phir <b>Add to Home screen</b> ya <b>Install app</b> dabao.</p>
-  <div class="ver">v15</div>
+  <div class="ver">v16</div>
 </main>
 
 <div id="friendsModal" style="display:none;position:fixed;inset:0;z-index:999;background:rgba(9,13,22,.95);color:#fff;text-align:center;padding:24px 16px;overflow-y:auto">
@@ -1128,7 +1128,7 @@ function gearbox(dt, c, gas) {
   P.rpm = (P.rpm || IDLE) + (target - (P.rpm || IDLE)) * Math.min(1, dt * (m.response + 6));
   if (P.shift) return 0;                                                // no power while changing gear
   const torque = .7 + .3 * Math.min(1, P.rpm / 4500), drag = 1 - .6 * Math.pow(v / c.top, 2);
-  return c.acc * .21 * m.power * GEAR_PULL[P.gear - 1] * torque * drag * P.throttle;
+  return c.acc * .28 * m.power * GEAR_PULL[P.gear - 1] * torque * drag * P.throttle;
 }
 function drive(dt) {
   const c = CARS[save.car];
