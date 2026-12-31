@@ -122,16 +122,34 @@ nav { display: none; }
   <div class="tri"></div>
   <div class="byline">by Pavan Goswami</div>
   <button class="play-btn" id="playBtn">START DRIVING</button>
+  <button class="play-btn" id="friendsBtn">👥 DOSTO KE SATH</button>
   <button class="play-btn" id="installBtn">📲 INSTALL</button>
   <p id="installHelp" style="display:none;font-size:12px;margin-top:8px;line-height:1.5">Chrome me ⋮ menu kholo, phir <b>Add to Home screen</b> ya <b>Install app</b> dabao.</p>
-  <div class="ver">v9</div>
+  <div class="ver">v13</div>
 </main>
+
+<div id="friendsModal" style="display:none;position:fixed;inset:0;z-index:999;background:rgba(9,13,22,.95);color:#fff;text-align:center;padding:24px 16px;overflow-y:auto">
+  <h2>👥 Dosto ke saath khelo</h2>
+  <p style="font-size:13px;margin:8px 0">Internet zaroori hai. Ek dost room banaye, baaki wahi code daalein.</p>
+  <input id="friendName" maxlength="12" placeholder="Apna naam" style="display:block;margin:10px auto;padding:10px;width:220px;border-radius:8px;border:0;font-size:16px">
+  <button class="play-btn" id="hostBtn">🏠 ROOM BANAO</button>
+  <input id="roomCode" maxlength="5" placeholder="ROOM CODE" autocapitalize="characters" style="display:block;margin:16px auto 8px;padding:10px;width:220px;border-radius:8px;border:0;font-size:20px;text-align:center;text-transform:uppercase">
+  <button class="play-btn" id="joinBtn">🔗 JOIN KARO</button>
+  <p id="roomStatus" style="margin:14px 0;font-size:15px;line-height:1.6"></p>
+  <p id="roomPlayers" style="margin:0 0 12px;font-size:15px;color:#fde047"></p>
+  <button class="play-btn" id="roomPlay" style="display:none">▶ KHELO</button>
+  <button class="play-btn" id="shareBtn" style="display:none">📤 DOSTO KO BHEJO</button>
+  <button class="play-btn" id="leaveBtn" style="display:none">🚪 ROOM CHHODO</button>
+  <button class="play-btn" id="friendsClose">✔ BAND KARO</button>
+</div>
 
 <section id="gameSection">
   <div id="threeContainer"></div>
   <div class="top-left-hud">
     <div class="cash-pill" id="cashText">₹0</div>
     <div class="hud-pill"><span id="speedText">0 km/h</span><span class="gear-box" id="gearText">N</span></div>
+    <div class="hud-pill" id="rpmText">900 rpm</div>
+    <button class="hud-pill" id="modeBtn" style="pointer-events:auto;cursor:pointer;display:block">🚗 NORMAL</button>
     <div class="hud-pill" id="damageText">🔧 100%</div>
     <div class="hud-pill" id="timeText">☀️ Din</div>
     <div class="hud-pill" id="energyText">⚡ 0%</div>
@@ -935,8 +953,8 @@ function addUnderglow(mesh, color, g) {
   pool.rotation.x = -Math.PI / 2;
   pool.castShadow = false;
 }
-function styleCar(mesh, i) {
-  const m = modsOf(i), big = BIG_SCALE[m.big || 0];
+function styleCar(mesh, i, mods) {
+  const m = mods || modsOf(i), big = BIG_SCALE[m.big || 0];
   if (mesh.carIndex !== i) buildModel(mesh, i);
   for (const w of mesh.wheels) {
     w.pivot.scale.set(big, big, big);
@@ -1083,6 +1101,33 @@ function hitBuilding(x, z, r) {
 }
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
+/* ---------- gearbox: 6-speed automatic with Eco / Normal / Sport ---------- */
+const DRIVE_MODES = {
+  eco:    { name: '🍃 ECO',    up: 2800, down: 1200, power: .75, response: 1.6, shift: .35 },
+  normal: { name: '🚗 NORMAL', up: 4200, down: 1900, power: .9,  response: 3,   shift: .25 },
+  sport:  { name: '🔥 SPORT',  up: 6500, down: 3400, power: 1.1, response: 10,  shift: .12 }
+};
+const REDLINE = 7000, IDLE = 900;
+const GEAR_TOP = [.17, .31, .47, .64, .82, 1], GEAR_PULL = [1.35, 1.2, 1.05, .92, .8, .7];
+const driveMode = () => DRIVE_MODES[save.gearMode] || DRIVE_MODES.normal;
+/* moves the throttle and gearbox on by one frame and returns the pull in m/s² */
+function gearbox(dt, c, gas) {
+  const m = driveMode(), v = Math.max(0, P.v);
+  P.throttle = (P.throttle || 0) + ((gas ? 1 : 0) - (P.throttle || 0)) * Math.min(1, dt * m.response);
+  P.gear = P.gear || 1;
+  P.shift = Math.max(0, (P.shift || 0) - dt);
+  const revs = g => v / (c.top * GEAR_TOP[g - 1]) * REDLINE;
+  if (!P.shift) {
+    if (P.gear < 6 && revs(P.gear) > m.up && gas) { P.gear++; P.shift = m.shift; }
+    else if (P.gear > 1 && revs(P.gear) < m.down) { P.gear--; P.shift = m.shift; }
+  }
+  const slip = IDLE + P.throttle * (m.up * .6);                        // clutch slipping while moving off
+  const target = P.burn ? 6500 : Math.min(REDLINE, Math.max(revs(P.gear), P.gear === 1 ? slip : IDLE));
+  P.rpm = (P.rpm || IDLE) + (target - (P.rpm || IDLE)) * Math.min(1, dt * (m.response + 6));
+  if (P.shift) return 0;                                                // no power while changing gear
+  const torque = .7 + .3 * Math.min(1, P.rpm / 4500), drag = 1 - .6 * Math.pow(v / c.top, 2);
+  return c.acc * .14 * m.power * GEAR_PULL[P.gear - 1] * torque * drag * P.throttle;
+}
 function drive(dt) {
   const c = CARS[save.car];
   const gas = !P.air && (pedals.gas || keys.w || keys.arrowup);
@@ -1097,15 +1142,16 @@ function drive(dt) {
 
   const slow = n => P.v = Math.sign(P.v) * Math.max(0, Math.abs(P.v) - n * dt);
   P.burn = !!(brake && gas && Math.abs(P.v) < 12);       // brake held + accelerator: burnout
+  const pull = gearbox(dt, c, gas);
   if (P.air) {}                                          // flying: momentum only
   else if (brake) slow(icy ? 24 : 55);                                   // brake beats everything
-  else if (back) { if (P.v > 0) slow(c.acc * 2); else P.v -= c.acc * .6 * dt; }
-  else if (gas) P.v += c.acc * dt;
-  else P.v *= Math.pow(.6, dt);
+  else if (back) { if (P.v > 0) slow(c.acc * 2); else P.v -= c.acc * .12 * dt; }
+  else if (gas) P.v += pull * dt;
+  else P.v *= Math.pow(.86, dt);                        // coasting
   const health = 1 - damageOf(save.car) * .0045;   // a damaged car is slower
   P.v = clamp(P.v, -10, c.top * health);
   P.cool = Math.max(0, (P.cool || 0) - dt);
-  if (!brake && (gas || back || Math.abs(P.v) > 1)) P.v -= Math.sin(P.pitch || 0) * 11 * dt;
+  if (!brake && (gas || back || Math.abs(P.v) > 1)) P.v -= Math.sin(P.pitch || 0) * 4 * dt;
   const driftLimit = Math.max(16, c.top * .42);                 // tyres sliding sideways lose speed
   if (drift && P.v > driftLimit) P.v = Math.max(driftLimit, P.v - (c.acc + 24) * dt);
 
@@ -1237,6 +1283,7 @@ function update(dt) {
 
   npcTraffic(dt);
   npcWalkers(dt);
+  friendsTick(dt);
 
   if (mission) updateJob(dt);
 
@@ -1269,7 +1316,9 @@ function hud() {
   $('damageText').textContent = '🔧 ' + (100 - damageOf(save.car)) + '%' + (dirtOf(save.car) > .05 ? ' 🟤 ' + Math.round(dirtOf(save.car) * 100) + '%' : '') + (snowOf(save.car) > .05 ? ' ❄️ ' + Math.round(snowOf(save.car) * 100) + '%' : '');
   $('energyText').textContent = '⚡ ' + Math.round(energy) + '%';
   $('speedText').textContent = Math.round(Math.abs(v) * 3.6) + ' km/h';
-  $('gearText').textContent = v < -.5 ? 'R' : v < .5 ? 'N' : Math.min(6, 1 + Math.floor(v / CARS[save.car].top * 6));
+  $('gearText').textContent = v < -.5 ? 'R' : v < .5 ? 'N' : 'D' + (P.gear || 1);
+  $('rpmText').textContent = Math.round((mode === 'drive' && P.rpm || IDLE) / 100) * 100 + ' rpm';
+  $('modeBtn').textContent = driveMode().name;
 }
 
 /* ---------- navigation: pin a place, follow the line on the road ---------- */
@@ -1423,6 +1472,7 @@ function miniMap() {
     dot(95 + dx * s, 95 + dy * s, '#facc15', 9);
   }
   for (const t of traffic) dot(X(t.x), Y(t.z), '#f87171', 4);
+  for (const f of Object.values(friends)) if (f.mesh && f.mesh.visible) dot(X(f.x), Y(f.z), '#a855f7', 8);
   if (mode === 'walk') dot(X(P.x), Y(P.z), '#22c55e', 7);
   g.font = '24px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
   g.fillText('🏪', clamp(X(ZONE.x), 30, 160), clamp(Y(ZONE.z), 30, 160));
@@ -1589,8 +1639,7 @@ function engineSound(paused) {
   if (!snd) return;
   const t = audio.currentTime, top = CARS[save.car].top, v = Math.abs(P.v), driving = mode === 'drive' && !paused;
   const gas = driving && (pedals.gas || pedals.rev || keys.w || keys.s || keys.arrowup || keys.arrowdown);
-  const step = top / 5, inGear = v >= top - .5 ? 1 : (v % step) / step, gear = Math.min(4, Math.floor(v / step));
-  const rpm = P.burn && driving ? 1.05 : v < 1 ? (gas ? .3 : 0) : .25 + inGear * .65 + gear * .06;   // pitch rises, then drops at each gear change
+  const rpm = !driving ? (v < 1 ? 0 : .25) : v < 1 && !gas ? 0 : (P.rpm || IDLE) / REDLINE * 1.05;
   const deep = { mustang: .85, challenger: .8, bmw: .9, sher: .85, scorpio: .92, fortuner: .9, roxx: .93 }[CARS[save.car].key] || 1.05;
   snd.motor.playbackRate.setTargetAtTime((.62 + rpm * 1.9) * deep, t, .07);
   snd.filter.frequency.setTargetAtTime(320 + rpm * 1100 + (gas ? 500 : 0), t, .1);
@@ -3202,7 +3251,191 @@ function npcWalkers(dt) {
   }
 }
 
-$('hornBtn').addEventListener('pointerdown', horn);
+/* ---------- play with friends: the room maker's phone passes messages between everyone (PeerJS / WebRTC) ---------- */
+const friends = {}, lobby = {};                 // lobby: who is in the room, by id
+function showPlayers() {
+  const list = Object.values(lobby);
+  $('roomPlayers').textContent = room && list.length ? '🎮 ' + [myName() + ' (aap)', ...list].join(', ') : '';
+}
+let peer = null, links = [], isHost = false, room = '', sendTimer = null;
+const roomText = msg => { $('roomStatus').textContent = msg; };
+const myName = () => ($('friendName').value || 'Dost').slice(0, 12);
+function loadPeer() {
+  if (window.Peer) return Promise.resolve();
+  return new Promise((done, fail) => {
+    const tag = document.createElement('script');
+    tag.src = 'https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js';
+    tag.onload = done; tag.onerror = () => { tag.remove(); fail(); };
+    document.head.appendChild(tag);
+  });
+}
+function netSend(msg, except) {
+  for (const c of links) if (c !== except && c.open) c.send(msg);
+}
+function myState() {
+  return { t: 's', name: myName(), car: save.car, mods: modsOf(save.car), town: save.town || 0, x: P.x, z: P.z, h: P.h, v: P.v,
+    walk: mode === 'walk', wx: W.x, wz: W.z, wh: W.h };
+}
+function addLink(c) {
+  c.on('open', () => {
+    if (isHost && links.length >= 5) return c.close();
+    links.push(c);
+    showRoom();
+    netSend({ t: 'n', name: myName() });
+    toast('👥 Dost jud gaya!');
+  });
+  c.on('data', msg => {
+    if (!msg || typeof msg !== 'object') return;
+    const id = isHost ? c.peer : String(msg.id || c.peer);
+    if (isHost) netSend(Object.assign({}, msg, { id }), c);      // pass it on to the others
+    if (msg.t === 's' || msg.t === 'n') { lobby[id] = String(msg.name || 'Dost').slice(0, 12); showRoom(); }
+    if (msg.t === 's') gotState(id, msg);
+    else if (msg.t === 'h') { if (running) horn(); }
+    else if (msg.t === 'bye') dropFriend(id);
+  });
+  c.on('close', () => {
+    links = links.filter(l => l !== c);
+    if (isHost) { dropFriend(c.peer); netSend({ t: 'bye', id: c.peer }); showRoom(); }
+    else { leaveRoom(); roomText('Room band ho gaya.'); toast('Room band ho gaya'); }
+  });
+}
+const num = (v, limit = 2000) => Number.isFinite(v) ? clamp(v, -limit, limit) : 0;
+function gotState(id, m) {
+  const f = friends[id] || (friends[id] = { fresh: true });
+  const mods = {};
+  for (const [key, , count] of MODS) mods[key] = Math.abs(Math.floor(num(m.mods && m.mods[key], 99))) % count;
+  Object.assign(f, { name: String(m.name || 'Dost').slice(0, 12), car: Math.abs(Math.floor(num(m.car, 99))) % CARS.length, mods,
+    town: num(m.town, 9), tx: num(m.x), tz: num(m.z), th: num(m.h, 1e5), v: num(m.v, 120), walk: !!m.walk, wx: num(m.wx), wz: num(m.wz), wh: num(m.wh, 1e5), seen: performance.now() });
+}
+function dropFriend(id) {
+  delete lobby[id];
+  showPlayers();
+  const f = friends[id];
+  if (!f) return;
+  for (const o of [f.mesh, f.man, f.tag]) if (o) scene.remove(o);
+  delete friends[id];
+}
+function nameTag(text) {
+  const map = canvasTex(256, (g, s) => {
+    g.clearRect(0, 0, s, s);
+    g.fillStyle = 'rgba(15,23,42,.8)'; g.fillRect(0, s * .3, s, s * .4);
+    g.fillStyle = '#fde047'; g.font = 'bold 44px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText(text, s / 2, s / 2, s - 12);
+  });
+  const tag = new THREE.Sprite(new THREE.SpriteMaterial({ map, transparent: true, depthWrite: false }));
+  tag.scale.set(3.2, 3.2, 1);
+  scene.add(tag);
+  return tag;
+}
+/* draw friends' cars and people, smoothly following what their phones report */
+function friendsTick(dt) {
+  for (const [id, f] of Object.entries(friends)) {
+    if (performance.now() - f.seen > 15000) { dropFriend(id); continue; }
+    const look = f.car + JSON.stringify(f.mods);
+    if (!f.mesh) { f.mesh = new THREE.Group(); f.mesh.chassis = new THREE.Group(); f.mesh.add(f.mesh.chassis); f.mesh.wheels = []; scene.add(f.mesh); }
+    if (f.look !== look) { styleCar(f.mesh, f.car, f.mods); f.look = look; }
+    if (!f.man) { f.man = makePerson(0xec4899); scene.add(f.man); }
+    if (f.tagName !== f.name) { if (f.tag) scene.remove(f.tag); f.tag = nameTag(f.name); f.tagName = f.name; }
+    const same = !f.town === !(save.town || 0);              // the winding city and the square city have different roads
+    f.mesh.visible = f.tag.visible = same;
+    f.man.visible = same && f.walk;
+    if (f.fresh || Math.hypot(f.tx - f.x, f.tz - f.z) > 25) { Object.assign(f, { x: f.tx, z: f.tz, h: f.th, fresh: false }); }
+    const ease = Math.min(1, dt * 10);
+    f.tx += Math.sin(f.th) * f.v * dt; f.tz += Math.cos(f.th) * f.v * dt;      // guess forward between messages
+    f.x += (f.tx - f.x) * ease; f.z += (f.tz - f.z) * ease; f.h += turnTo(f.h, f.th) * ease;
+    f.mesh.position.set(f.x, groundY(f.x, f.z), f.z);
+    f.mesh.rotation.y = f.h;
+    spinWheels(f.mesh, f.v, 0, dt);
+    if (f.walk) { f.man.position.set(f.wx, groundY(f.wx, f.wz), f.wz); f.man.rotation.y = f.wh; f.man.animate(dt, false, false); }
+    const at = f.walk ? f.man.position : f.mesh.position;
+    f.tag.position.set(at.x, at.y + 3.1, at.z);
+    if (!same) continue;
+    for (const k of [-1.4, 0, 1.4]) {                       // bumping into a friend's car
+      const other = { x: f.x + Math.sin(f.h) * k, z: f.z + Math.cos(f.h) * k, hx: 1.15, hz: 1.15 };
+      if (!carBox(P.x, P.z, P.h, other)) continue;
+      if (mode === 'drive') crash(Math.abs(P.v - f.v) + 3, other);
+      const d = Math.hypot(P.x - other.x, P.z - other.z) || 1, ux = (P.x - other.x) / d, uz = (P.z - other.z) / d;
+      for (let n = 0; n < 15 && carBox(P.x, P.z, P.h, other); n++) {
+        if (carHit(P.x + ux * .2, P.z + uz * .2, P.h)) break;
+        P.x += ux * .2; P.z += uz * .2;
+      }
+      P.v *= .6;
+      break;
+    }
+  }
+}
+function showRoom() {
+  if (!room) return;
+  roomText((isHost ? 'Room code: ' + room + ' — dosto ko ye code bhejo.' : 'Room ' + room + ' se jud gaye!') +
+    ' Jude hue: ' + Object.keys(lobby).length + '. Ab KHELO dabao.');
+  $('roomPlay').style.display = 'inline-block';
+  showPlayers();
+  $('shareBtn').style.display = $('leaveBtn').style.display = 'inline-block';
+}
+function leaveRoom() {
+  const old = peer;
+  peer = null; links = []; room = ''; isHost = false;
+  clearInterval(sendTimer);
+  if (old) old.destroy();
+  Object.keys(friends).forEach(dropFriend);
+  for (const id of Object.keys(lobby)) delete lobby[id];
+  showPlayers();
+  $('roomPlay').style.display = 'none';
+  $('shareBtn').style.display = $('leaveBtn').style.display = 'none';
+  roomText('');
+}
+async function startRoom(host, code) {
+  leaveRoom();
+  if (!host && code.length !== 5) return roomText('5 akshar ka room code daalo.');
+  try { localStorage.setItem('pg_name', myName()); } catch (e) {}
+  roomText('Jud rahe hain...');
+  try { await loadPeer(); } catch (e) { return roomText('Internet check karo aur dobara try karo.'); }
+  const letters = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+  if (host) code = Array.from({ length: 5 }, () => letters[Math.floor(Math.random() * letters.length)]).join('');
+  isHost = host;
+  const me = peer = host ? new Peer('pgcar-' + code) : new Peer();
+  me.on('open', () => {
+    if (me !== peer) return;
+    if (host) { room = code; showRoom(); }
+    else {
+      const c = me.connect('pgcar-' + code, { reliable: true });
+      c.on('open', () => { room = code; showRoom(); });
+      addLink(c);
+      setTimeout(() => { if (me === peer && !room) { leaveRoom(); roomText('Jud nahi paya. Code check karo ya same WiFi / hotspot par try karo.'); } }, 15000);
+    }
+    let beat = 0;
+    sendTimer = setInterval(() => { if (running) netSend(myState()); else if (++beat % 25 === 0) netSend({ t: 'n', name: myName() }); }, 80);
+  });
+  me.on('connection', c => { if (isHost && me === peer) addLink(c); });
+  me.on('disconnected', () => { if (me === peer && !me.destroyed) me.reconnect(); });
+  me.on('error', e => {
+    if (me !== peer || (room && links.length)) return;
+    leaveRoom();
+    roomText(e.type === 'peer-unavailable' ? 'Ye room nahi mila. Code check karo.' : 'Connection nahi ban paya (' + e.type + '). Dobara try karo.');
+  });
+}
+$('friendsBtn').onclick = () => { $('friendsModal').style.display = 'block'; };
+$('friendsClose').onclick = () => { $('friendsModal').style.display = 'none'; };
+$('roomPlay').onclick = () => { $('friendsModal').style.display = 'none'; $('playBtn').onclick(); };
+$('hostBtn').onclick = () => startRoom(true, '');
+$('joinBtn').onclick = () => startRoom(false, $('roomCode').value.trim().toUpperCase());
+$('leaveBtn').onclick = () => { netSend({ t: 'bye' }); leaveRoom(); };
+$('shareBtn').onclick = () => {
+  const link = location.origin + location.pathname + '?room=' + room, text = 'Mere saath car chalao! Room code ' + room;
+  if (navigator.share) navigator.share({ text, url: link }).catch(() => {});
+  else if (navigator.clipboard) navigator.clipboard.writeText(text + ' ' + link).then(() => toast('Link copy ho gaya'), () => {});
+};
+try { $('friendName').value = localStorage.getItem('pg_name') || ''; } catch (e) {}
+{ const invite = new URLSearchParams(location.search).get('room');     // opened from a friend's link
+  if (invite) { $('roomCode').value = invite.slice(0, 5).toUpperCase(); $('friendsModal').style.display = 'block'; } }
+
+$('modeBtn').addEventListener('pointerdown', e => {
+  e.stopPropagation();
+  const order = Object.keys(DRIVE_MODES);
+  save.gearMode = order[(order.indexOf(save.gearMode || 'normal') + 1) % order.length];
+  store(); hud(); toast(driveMode().name + ' mode');
+});
+$('hornBtn').addEventListener('pointerdown', () => { horn(); netSend({ t: 'h' }); });
 $('jumpBtn').addEventListener('pointerdown', jump);
 $('crouchBtn').addEventListener('pointerdown', toggleCrouch);
 addEventListener('keydown', e => {
@@ -3210,7 +3443,7 @@ addEventListener('keydown', e => {
   const k = e.key.toLowerCase();
   if (k === ' ' || k.startsWith('arrow')) e.preventDefault();
   keys[k] = true;
-  if (!e.repeat && k === 'h') horn();
+  if (!e.repeat && k === 'h') { horn(); netSend({ t: 'h' }); }
   if (!e.repeat && k === 'e') toggleMode();
   if (!e.repeat && k === ' ') jump();
   if (!e.repeat && k === 'c') toggleCrouch();
