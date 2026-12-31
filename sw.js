@@ -1,5 +1,5 @@
 // Keeps a copy of the game on the phone. Newest version is used when there is internet.
-const CACHE = 'pavan-car-v8';
+const CACHE = 'pavan-car-v9';
 const FILES = ['./', 'index.html', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png',
   'https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js',
   'https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/objects/Reflector.js',
@@ -14,6 +14,10 @@ self.addEventListener('fetch', e => {
     return r;
   });
   e.respondWith(ours
-    ? fresh().catch(() => caches.match(e.request, { ignoreSearch: true }))
+    ? caches.match(e.request, { ignoreSearch: true }).then(hit => {          // weak or no internet: use the saved copy
+        if (!hit) return fresh();
+        const slow = new Promise(done => setTimeout(() => done(hit), 4000));
+        return Promise.race([fresh().catch(() => hit), slow]);
+      })
     : caches.match(e.request).then(hit => hit || fresh()));
 });

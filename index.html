@@ -253,6 +253,7 @@ try {
   if (now) Object.assign(save, JSON.parse(now));
   else { if (old.cash >= 0) save.cash = old.cash; if (old.unlimited) save.unlimited = true; }   // keep the money, new garage
 } catch (e) {}
+if (!save.cleanMud) { save.dirt = {}; save.cleanMud = 1; }   // wipe mud the old version added on tarmac
 const store = () => { try { localStorage.setItem(KEY, JSON.stringify(save)); } catch (e) {} };
 
 let scene, camera, renderer, car, person, marker, running = false, last = 0;
@@ -1713,8 +1714,17 @@ function hillPoint(t, out = 0) {
 /* flat places beside the road: tea stops and the hill garage */
 const PADS = [[.156, -14, 17], [.469, 15, 21], [.781, -14, 17]].map(([t, out, r]) => {
   const p = hillPoint(t);
-  return { x: p.x, z: p.z + (t === .469 ? 19 : -19), r: 21, hw: t === .469 ? 18 : 14, hd: 15, y: hillHeight(hillRadius(t)), road: p };
+  return { t, x: p.x, z: p.z + (t === .469 ? 19 : -19), r: 21, hw: t === .469 ? 18 : 14, hd: 15, y: hillHeight(hillRadius(t)), road: p };
 });
+/* road height: level beside each yard, then easing back into the climb */
+function roadHeight(t) {
+  let h = hillHeight(hillRadius(t));
+  for (const p of PADS) {
+    const away = Math.abs(t - p.t) * Math.PI * HILL.turns * hillRadius(p.t);     // metres along the road
+    if (away < 62) h = p.y + (h - p.y) * smooth(clamp((away - 22) / 40, 0, 1));
+  }
+  return h;
+}
 /* how flat the land is here (0..1) and at what height */
 function level(x, z) {
   let w = 0, y = 0;
@@ -1727,11 +1737,12 @@ function level(x, z) {
     if (t > 1) break;
     t = Math.max(0, t);
     const near = clamp((21 - Math.abs(d - hillRadius(t))) / 10, 0, 1);
-    if (near > w) { w = near; y = hillHeight(hillRadius(t)); }
+    if (near > w) { w = near; y = roadHeight(t); }
   }
   for (const p of PADS) {
     const near = clamp((p.r + 9 - Math.hypot(x - p.x, z - p.z)) / 9, 0, 1);
-    if (near > 0 && near >= w * .999) { y = near >= 1 ? p.y : y * (1 - near) + p.y * near; w = Math.max(w, near); }
+    if (near > 0 && near >= w) { y = y * (w > 0 ? 1 - near : 0) + p.y * (w > 0 ? near : 1); w = near; }
+    else if (near > 0 && w < 1) y += (p.y - y) * near * (1 - w);
   }
   return { w, y };
 }
@@ -1744,7 +1755,6 @@ function bareY(x, z) {
     return wild * (1 - f.w) + f.y * f.w;
   }
   if (inMud(x, z)) {
-    if (rampY(x, z)) return rampY(x, z);
     const edge = clamp(Math.min(x - MUD.x0, MUD.x1 - x, z - MUD.z0, MUD.z1 - z) / 14, 0, 1);
     return edge * Math.max(0, Math.sin(x * .23) * Math.sin(z * .19) + .5 * Math.sin((x + z) * .11)) * 2.1;
   }
@@ -1760,7 +1770,7 @@ function land(x0, x1, z0, z1, step, colourAt) {
   const nx = Math.ceil((x1 - x0) / step), nz = Math.ceil((z1 - z0) / step), pos = [], col = [], index = [], c = new THREE.Color();
   for (let j = 0; j <= nz; j++) for (let i = 0; i <= nx; i++) {
     const x = x0 + (x1 - x0) * i / nx, z = z0 + (z1 - z0) * j / nz, y = bareY(x, z);
-    pos.push(x, y - .03, z);
+    pos.push(x, y - (Math.hypot(x - HILL.x, z - HILL.z) < HILL.r ? .14 : .03), z);
     c.setHex(colourAt(x, y, z, (i * 7 + j * 13) % 5));
     col.push(c.r, c.g, c.b);
   }
@@ -1837,9 +1847,9 @@ function roadArt(snow) {
         g.fillStyle = fill; g.fillRect(x - r, y + dy - r, r * 2, r * 2);
       }
     };
-    for (let i = 0; i < 170 * snow; i++) {
+    for (let i = 0; i < 80 * snow; i++) {
       const x = (Math.random() < .5 ? 0 : s) + (Math.random() - .5) * s * .24;
-      blob(x, Math.random() * s, 8 + Math.random() * 18, .5 + .4 * snow);
+      blob(x, Math.random() * s, 6 + Math.random() * 12, .45 + .35 * snow);
     }
     for (const x of [.3, .7]) { g.fillStyle = 'rgba(20,24,32,.22)'; g.fillRect(s * x - 22, 0, 44, s); }   // soft wheel tracks
   });
@@ -2116,7 +2126,7 @@ function outdoors(dt) {
   }
   zoneName = here;
   const v = mode === 'drive' ? Math.abs(P.v) : 0;
-  if (v > 1) setDirt(dirtOf(save.car) + dt * v * (inMud(P.x, P.z) ? .009 : groundY(P.x, P.z) > .5 ? .0012 : .00008));
+  if (v > 1 && inMud(P.x, P.z)) setDirt(dirtOf(save.car) + dt * v * .009);
   if (inMud(P.x, P.z) && mode === 'drive') {
     const top = Math.max(13, CARS[save.car].top * .4);                    // mud holds the car back
     if (v > top) P.v -= Math.sign(P.v) * Math.min(v - top, 45 * dt);
@@ -2151,32 +2161,19 @@ function outdoors(dt) {
 }
 /* sit the car on the slope: height and tilt */
 const onSnow = () => Math.hypot(P.x - HILL.x, P.z - HILL.z) < HILL.r && groundY(P.x, P.z) > 6;
-/* ramps in the mud field: drive at them from the city side to jump */
-const RAMPS = [-40, 0, 40];
-function rampY(x, z) {
-  if (x < -330 || x > -320 || !RAMPS.some(r => Math.abs(z - r) < 4)) return 0;
-  return 2.4 * (-320 - x) / 10;
-}
-/* gravity, jumps, landing and springy suspension */
+/* springy suspension; the wheels always stay on the ground */
 function carPhysics(dt, ground) {
-  if (P.alt === undefined || dt <= 0 || Math.hypot(P.x - P.lx, P.z - P.lz) > 4) Object.assign(P, { alt: ground, vy: 0, last: ground, bob: 0, bobV: 0, roll: 0, dive: 0, lv: P.v, lh: P.h, air: false });
+  if (P.alt === undefined || dt <= 0 || Math.hypot(P.x - P.lx, P.z - P.lz) > 4) Object.assign(P, { alt: ground, bob: 0, bobV: 0, roll: 0, dive: 0, lv: P.v, lh: P.h, air: false });
   P.lx = P.x; P.lz = P.z;
-  const rise = clamp((ground - P.last) / Math.max(dt, .001), -14, 14);
-  P.last = ground;
-  P.vy -= 18 * dt; P.alt += P.vy * dt;
-  if (P.alt <= ground) {
-    const impact = rise - P.vy;                             // how hard the wheels met the ground
-    if (impact > 4) P.bobV -= Math.min(3, impact * .25);
-    if (impact > 13 && mode === 'drive') crash(impact, { x: P.x + Math.sin(P.h), z: P.z + Math.cos(P.h), hx: .5, hz: .5 });
-    P.alt = ground; P.vy = rise;
-  }
-  P.air = P.alt > ground + .15;
+  const change = ground - P.alt;
+  P.alt = ground;
+  P.bobV -= clamp(change, -.08, .08) * 3;
   const accel = clamp((P.v - P.lv) / Math.max(dt, .001), -40, 40), yaw = clamp(turnTo(P.lh, P.h) / Math.max(dt, .001), -3, 3);
   P.lv = P.v; P.lh = P.h;
   const ease = Math.min(1, dt * 7);
-  P.roll += (clamp(yaw * P.v * .0028, -.09, .09) - P.roll) * ease;    // body leans out of a corner
-  P.dive += (clamp(-accel * .0022, -.06, .08) - P.dive) * ease;        // nose dips on braking, lifts on gas
-  P.bobV += (-90 * P.bob - 9 * P.bobV) * dt; P.bob = clamp(P.bob + P.bobV * dt, -.16, .1);
+  P.roll += (clamp(yaw * P.v * .0016, -.045, .045) - P.roll) * ease;    // body leans out of a corner
+  P.dive += (clamp(-accel * .001, -.03, .035) - P.dive) * ease;        // nose dips on braking, lifts on gas
+  P.bobV += (-90 * P.bob - 9 * P.bobV) * dt; P.bob = clamp(P.bob + P.bobV * dt, -.07, .05);
   car.chassis.rotation.x = P.dive;
   car.chassis.rotation.z = P.roll;
   car.chassis.position.y = (modsOf(save.car).big ? car.wheels[0].r * .2 : 0) + P.bob;
@@ -2186,8 +2183,7 @@ function settle(dt) {
   const front = at(0, 1.7), back = at(0, -1.7), right = at(1, 0), left = at(-1, 0);
   carPhysics(dt, Math.max(groundY(P.x, P.z), (front + back) / 2));
   P.y = P.alt;
-  if (P.air) P.pitch = clamp(Math.atan2(P.vy, Math.max(8, Math.abs(P.v))) * .6 * Math.sign(P.v || 1), -.35, .35);
-  else P.pitch = Math.atan2(front - back, 3.4);
+  P.pitch = Math.atan2(front - back, 3.4);
   car.rotation.order = 'YXZ';
   car.position.y = P.y;
   car.rotation.x = -P.pitch;
@@ -3105,7 +3101,7 @@ function npcTraffic(dt) {
         if (carHit(P.x + ux * .2, P.z + uz * .2, P.h)) break;
         P.x += ux * .2; P.z += uz * .2;
       }
-      const push = Math.min(30, Math.abs(P.v)) * .9 * Math.sign(P.v);      // momentum passes to the other car
+      const push = Math.min(20, Math.abs(P.v)) * .6 * Math.sign(P.v);      // momentum passes to the other car
       if (mode === 'drive' && Math.abs(push) > 3) {
         t.kx = Math.sin(P.h) * push; t.kz = Math.cos(P.h) * push; t.v = 0;
         t.ks = (Math.sin(P.h) * Math.cos(ch) - Math.cos(P.h) * Math.sin(ch) >= 0 ? 1 : -1) * Math.abs(push) * .12;
