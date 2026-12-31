@@ -125,7 +125,7 @@ nav { display: none; }
   <button class="play-btn" id="friendsBtn">👥 DOSTO KE SATH</button>
   <button class="play-btn" id="installBtn">📲 INSTALL</button>
   <p id="installHelp" style="display:none;font-size:12px;margin-top:8px;line-height:1.5">Chrome me ⋮ menu kholo, phir <b>Add to Home screen</b> ya <b>Install app</b> dabao.</p>
-  <div class="ver">v14</div>
+  <div class="ver">v15</div>
 </main>
 
 <div id="friendsModal" style="display:none;position:fixed;inset:0;z-index:999;background:rgba(9,13,22,.95);color:#fff;text-align:center;padding:24px 16px;overflow-y:auto">
@@ -149,7 +149,7 @@ nav { display: none; }
     <div class="cash-pill" id="cashText">₹0</div>
     <div class="hud-pill"><span id="speedText">0 km/h</span><span class="gear-box" id="gearText">N</span></div>
     <div class="hud-pill" id="rpmText">900 rpm</div>
-    <button class="hud-pill" id="modeBtn" style="pointer-events:auto;cursor:pointer;display:block">🚗 NORMAL</button>
+    <button class="hud-pill" id="gearModeBtn" style="pointer-events:auto;cursor:pointer;display:block">🚗 NORMAL</button>
     <div class="hud-pill" id="damageText">🔧 100%</div>
     <div class="hud-pill" id="timeText">☀️ Din</div>
     <div class="hud-pill" id="energyText">⚡ 0%</div>
@@ -1128,7 +1128,7 @@ function gearbox(dt, c, gas) {
   P.rpm = (P.rpm || IDLE) + (target - (P.rpm || IDLE)) * Math.min(1, dt * (m.response + 6));
   if (P.shift) return 0;                                                // no power while changing gear
   const torque = .7 + .3 * Math.min(1, P.rpm / 4500), drag = 1 - .6 * Math.pow(v / c.top, 2);
-  return c.acc * .14 * m.power * GEAR_PULL[P.gear - 1] * torque * drag * P.throttle;
+  return c.acc * .21 * m.power * GEAR_PULL[P.gear - 1] * torque * drag * P.throttle;
 }
 function drive(dt) {
   const c = CARS[save.car];
@@ -1322,7 +1322,7 @@ function hud() {
   $('speedText').textContent = Math.round(Math.abs(v) * 3.6) + ' km/h';
   $('gearText').textContent = v < -.5 ? 'R' : v < .5 ? 'N' : 'D' + (P.gear || 1);
   $('rpmText').textContent = Math.round((mode === 'drive' && P.rpm || IDLE) / 100) * 100 + ' rpm';
-  $('modeBtn').textContent = driveMode().name;
+  $('gearModeBtn').textContent = driveMode().name;
 }
 
 /* ---------- navigation: pin a place, follow the line on the road ---------- */
@@ -3499,7 +3499,7 @@ try { $('friendName').value = localStorage.getItem('pg_name') || ''; } catch (e)
 { const invite = new URLSearchParams(location.search).get('room');     // opened from a friend's link
   if (invite) { $('roomCode').value = invite.slice(0, 5).toUpperCase(); $('friendsModal').style.display = 'block'; } }
 
-$('modeBtn').addEventListener('pointerdown', e => {
+$('gearModeBtn').addEventListener('pointerdown', e => {
   e.stopPropagation();
   const order = Object.keys(DRIVE_MODES);
   save.gearMode = order[(order.indexOf(save.gearMode || 'normal') + 1) % order.length];
