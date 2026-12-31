@@ -740,7 +740,7 @@ function buildWorld() {
     pavements.push(skin(box(46, .2, 46, 0, cx, .02, cz), tiles));
     if (((i === 0 || i === -1) && j === 0) || (i === 0 && j === -1) || garageBlock(i, j)) continue;   // showroom, garage and stall blocks
     for (const ox of [-10, 10]) for (const oz of [-10, 10]) {
-      if (Math.abs(cx + ox - WASH.x) < 18 && Math.abs(cz + oz - WASH.z) < 18) continue;
+      if (WASHES.some(w => Math.abs(cx + ox - w.x) < 18 && Math.abs(cz + oz - w.z) < 18)) continue;
       if (oz > 0 && STALL_SPOTS.some(t => t[0] === i && t[1] === j && t[2] * 10 === ox)) continue;
       const h = [12, 20, 32][Math.floor(Math.random() * 3)];
       towers.push({ x: cx + ox, y: h / 2, z: cz + oz, h, color: colors[Math.floor(Math.random() * colors.length)] });
@@ -1017,9 +1017,10 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 function drive(dt) {
   const c = CARS[save.car];
-  const gas = pedals.gas || keys.w || keys.arrowup;
-  const back = pedals.rev || keys.s || keys.arrowdown;
-  const brake = pedals.brake;
+  const gas = !P.air && (pedals.gas || keys.w || keys.arrowup);
+  const back = !P.air && (pedals.rev || keys.s || keys.arrowdown);
+  const brake = !P.air && pedals.brake;
+  const icy = onSnow();
   const drift = pedals.drift || keys[' '];
   const keySteer = (keys.d || keys.arrowright ? 1 : 0) - (keys.a || keys.arrowleft ? 1 : 0);
   steer += (((pedals.right ? 1 : 0) - (pedals.left ? 1 : 0)) - steer) * Math.min(1, dt * 8);   // smooth turn
@@ -1028,7 +1029,8 @@ function drive(dt) {
 
   const slow = n => P.v = Math.sign(P.v) * Math.max(0, Math.abs(P.v) - n * dt);
   P.burn = !!(brake && gas && Math.abs(P.v) < 12);       // brake held + accelerator: burnout
-  if (brake) slow(55);                                   // brake beats everything
+  if (P.air) {}                                          // flying: momentum only
+  else if (brake) slow(icy ? 24 : 55);                                   // brake beats everything
   else if (back) { if (P.v > 0) slow(c.acc * 2); else P.v -= c.acc * .6 * dt; }
   else if (gas) P.v += c.acc * dt;
   else P.v *= Math.pow(.6, dt);
@@ -1039,11 +1041,11 @@ function drive(dt) {
   const driftLimit = Math.max(16, c.top * .42);                 // tyres sliding sideways lose speed
   if (drift && P.v > driftLimit) P.v = Math.max(driftLimit, P.v - (c.acc + 24) * dt);
 
-  const grip = Math.abs(P.v) < .4 ? 0 : clamp(Math.abs(P.v) / 9, 0, 1) * Math.sign(P.v);   // no turning when stopped
+  const grip = P.air || Math.abs(P.v) < .4 ? 0 : clamp(Math.abs(P.v) / 9, 0, 1) * Math.sign(P.v);   // no turning when stopped
   const highSpeed = 1 / (1 + Math.max(0, Math.abs(P.v) - 15) / 40);   // wider turns when fast
   const oldH = P.h;
   P.h -= s * c.turn * .5 * highSpeed * (drift ? 1.6 : 1) * grip * dt;
-  P.slide += ((drift ? s * .45 * grip : 0) - P.slide) * Math.min(1, dt * 5);
+  P.slide += ((drift ? s * (icy ? .65 : .45) * grip : icy ? s * .28 * grip : 0) - P.slide) * Math.min(1, dt * (icy ? 1.8 : 5));
 
   const move = P.h + P.slide;
   const nx = P.x + Math.sin(move) * P.v * dt, nz = P.z + Math.cos(move) * P.v * dt;
@@ -1157,7 +1159,7 @@ function update(dt) {
   car.position.set(P.x, 0, P.z);
   car.rotation.y = P.h;
   outdoors(dt);
-  settle();
+  settle(dt);
   if (mode !== 'drive' || fixing > 0 || meal) P.burn = false;
   spinWheels(car, mode === 'drive' ? P.v : 0, P.turn || 0, dt);
   if (P.burn) for (const w of car.wheels) if (!w.front) w.spin.rotation.x += 23 * dt;   // rear tyres spin on the spot
@@ -1196,7 +1198,7 @@ function hud() {
   if (save.unlimited) save.cash = 1e12;
   const v = mode === 'drive' ? P.v : 0;
   $('cashText').textContent = '₹' + (save.unlimited ? '∞' : save.cash.toLocaleString('en-IN'));
-  $('damageText').textContent = '🔧 ' + (100 - damageOf(save.car)) + '%' + (dirtOf(save.car) > .05 ? ' 🟤 ' + Math.round(dirtOf(save.car) * 100) + '%' : '');
+  $('damageText').textContent = '🔧 ' + (100 - damageOf(save.car)) + '%' + (dirtOf(save.car) > .05 ? ' 🟤 ' + Math.round(dirtOf(save.car) * 100) + '%' : '') + (snowOf(save.car) > .05 ? ' ❄️ ' + Math.round(snowOf(save.car) * 100) + '%' : '');
   $('energyText').textContent = '⚡ ' + Math.round(energy) + '%';
   $('speedText').textContent = Math.round(Math.abs(v) * 3.6) + ' km/h';
   $('gearText').textContent = v < -.5 ? 'R' : v < .5 ? 'N' : Math.min(6, 1 + Math.floor(v / CARS[save.car].top * 6));
@@ -1293,7 +1295,7 @@ function drawBigMap() {
   g.fillStyle = '#365314'; g.beginPath(); g.arc(X(HILL.x), Y(HILL.z), HILL.r * .47, 0, 7); g.fill();
   g.fillStyle = '#78350f'; g.fillRect(X(MUD.x1), Y(MUD.z1), (MUD.x1 - MUD.x0) * .47, (MUD.z1 - MUD.z0) * .47);
   g.font = '18px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
-  g.fillText('🏔️', X(HILL.x), Y(HILL.z)); g.fillText('🟤', X(-334), Y(0)); g.fillText('🚿', X(WASH.x), Y(WASH.z));
+  g.fillText('🏔️', X(HILL.x), Y(HILL.z)); g.fillText('🟤', X(-334), Y(0)); for (const w of WASHES) if (!w.off) g.fillText('🚿', X(w.x), Y(w.z));
   g.fillText('🏪', X(ZONE.x), Y(ZONE.z));
   for (const b of GARAGES) g.fillText('🔧', X(b.x), Y(b.z));
   for (const s of STALLS) g.fillText(s.icon, X(s.x), Y(s.z));
@@ -1359,7 +1361,7 @@ function miniMap() {
   const bay = nearestGarage(mode === 'drive' ? P : W);
   g.fillText('🔧', clamp(X(bay.x), 30, 160), clamp(Y(bay.z), 30, 160));
   for (const s of STALLS) g.fillText(s.icon, X(s.x), Y(s.z));
-  g.fillText('🚿', X(WASH.x), Y(WASH.z)); g.fillText('🏔️', clamp(X(HILL.x), 20, 170), clamp(Y(HILL.z), 20, 170)); g.fillText('🟤', clamp(X(-334), 20, 170), clamp(Y(0), 20, 170));
+  for (const w of WASHES) if (!w.off) g.fillText('🚿', X(w.x), Y(w.z)); g.fillText('🏔️', clamp(X(HILL.x), 20, 170), clamp(Y(HILL.z), 20, 170)); g.fillText('🟤', clamp(X(-334), 20, 170), clamp(Y(0), 20, 170));
   g.save(); g.translate(95, 95); g.rotate(-f.h);
   g.fillStyle = '#38bdf8'; g.beginPath(); g.moveTo(0, -12); g.lineTo(8, 9); g.lineTo(-8, 9); g.fill();
   g.restore();
@@ -1649,7 +1651,7 @@ function puff(lx, y, lz, color, size) {
 /* black rubber left on the road by the rear tyres */
 let marks, nextMark = 0, lastMark = '';
 function tyreMarks() {
-  car.chassis.rotation.z = P.burn && mode === 'drive' ? (Math.random() - .5) * .02 : 0;   // the body shakes in a burnout
+  car.chassis.rotation.z = (P.roll || 0) + (P.burn && mode === 'drive' ? (Math.random() - .5) * .02 : 0);   // the body shakes in a burnout
   if (!marks) {
     marks = new THREE.InstancedMesh(new THREE.BoxGeometry(.34, .01, .8), new THREE.MeshBasicMaterial({ color: 0x0b0b0d, transparent: true, opacity: .55, depthWrite: false }), 240);
     const hidden = new THREE.Object3D();
@@ -1658,7 +1660,7 @@ function tyreMarks() {
     marks.frustumCulled = false;
     scene.add(marks);
   }
-  if (mode !== 'drive' || !(P.skid || (inMud(P.x, P.z) && Math.abs(P.v) > 1))) return;
+  if (mode !== 'drive' || P.air || !(P.skid || (inMud(P.x, P.z) && Math.abs(P.v) > 1))) return;
   const spot = Math.round(P.x * 2) + ',' + Math.round(P.z * 2) + ',' + Math.round(P.h * 8);
   if (spot === lastMark) return;                       // standing still: one patch is enough
   lastMark = spot;
@@ -1698,6 +1700,7 @@ function smoke(dt) {
 const HILL = { x: 560, z: 0, r: 260, top: 34, h: 128, turns: 3.2 };
 const MUD = { x0: -400, x1: -268, z0: -80, z1: 80 };
 const WASH = { x: -222, z: 22 };
+const WASHES = [WASH, { x: 90, z: -90 }, { x: -90, z: -90 }, { x: 268, z: -18, fixed: true }];   // last one: foot of Manali
 const smooth = t => t * t * (3 - 2 * t);
 const inMud = (x, z) => x > MUD.x0 && x < MUD.x1 && z > MUD.z0 && z < MUD.z1;
 /* the mountain road spirals from the city side up to the summit */
@@ -1741,6 +1744,7 @@ function bareY(x, z) {
     return wild * (1 - f.w) + f.y * f.w;
   }
   if (inMud(x, z)) {
+    if (rampY(x, z)) return rampY(x, z);
     const edge = clamp(Math.min(x - MUD.x0, MUD.x1 - x, z - MUD.z0, MUD.z1 - z) / 14, 0, 1);
     return edge * Math.max(0, Math.sin(x * .23) * Math.sin(z * .19) + .5 * Math.sin((x + z) * .11)) * 2.1;
   }
@@ -2041,7 +2045,8 @@ function addOutdoors() {
   snowfall.visible = false;
   scene.add(snowfall);
   /* car wash: drive in from the road */
-  const { x, z } = WASH, wall = std(0x0ea5e9, .2, .5);
+  for (const at of WASHES.filter(w => !w.off)) {
+  const { x, z } = at, wall = std(0x0ea5e9, .2, .5);
   for (const side of [-1, 1]) {
     part(new THREE.BoxGeometry(.6, 4.4, 9), wall, x + side * 4.6, 2.2, z, scene);
     buildings.push({ x: x + side * 4.6, z, hx: .35, hz: 4.5 });
@@ -2057,15 +2062,19 @@ function addOutdoors() {
     g.fillText('🚿 CAR WASH', s / 2, s * .35, s - 12); g.fillText('₹100', s / 2, s * .68);
   });
   part(new THREE.BoxGeometry(10, 1.8, .3), new THREE.MeshBasicMaterial({ map }), x, 5.7, z - 4.6, scene);
+  }
 }
 /* ---- mud on the car ---- */
-const mudLevel = { value: 0 };
+const mudLevel = { value: 0 }, snowLevel = { value: 0 };
+const snowOf = i => (save.snow || {})[i] || 0;
+function setSnow(v) { save.snow = save.snow || {}; save.snow[save.car] = clamp(v, 0, 1); }
 const dirtOf = i => (save.dirt || {})[i] || 0;
 function setDirt(v) { save.dirt = save.dirt || {}; save.dirt[save.car] = clamp(v, 0, 1); }
 function muddyShader(shader) {
   shader.uniforms.uMud = mudLevel;
-  shader.vertexShader = 'varying vec3 vMud;\n' + shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vMud = transformed;');
-  shader.fragmentShader = 'uniform float uMud;\nvarying vec3 vMud;\n' +
+  shader.uniforms.uSnow = snowLevel;
+  shader.vertexShader = 'varying vec3 vMud;\nvarying float vUp;\n' + shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vMud = transformed;\n vUp = normalize(mat3(modelMatrix) * objectNormal).y;');
+  shader.fragmentShader = 'uniform float uMud;\nuniform float uSnow;\nvarying vec3 vMud;\nvarying float vUp;\n' +
     'float mudHash(vec3 p){ return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }\n' +
     'float mudNoise(vec3 p){ vec3 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f);\n' +
     ' float a = mix(mix(mudHash(i), mudHash(i+vec3(1,0,0)), f.x), mix(mudHash(i+vec3(0,1,0)), mudHash(i+vec3(1,1,0)), f.x), f.y);\n' +
@@ -2079,7 +2088,13 @@ function muddyShader(shader) {
       ' float mud = clamp(max(thick, specks * 0.85), 0.0, 1.0);\n' +
       ' vec3 mudCol = mix(vec3(0.045, 0.025, 0.012), vec3(0.14, 0.085, 0.045), mudNoise(vMud * 9.0));\n' +
       ' diffuseColor.rgb = mix(diffuseColor.rgb, mudCol, mud);\n' +
-      ' roughnessFactor = mix(roughnessFactor, 0.6 + 0.35 * mudNoise(vMud * 6.0), mud); metalnessFactor *= 1.0 - mud;');
+      ' roughnessFactor = mix(roughnessFactor, 0.6 + 0.35 * mudNoise(vMud * 6.0), mud); metalnessFactor *= 1.0 - mud;\n' +
+      ' float sn = mudNoise(vMud * 5.0) * 0.7 + mudNoise(vMud * 19.0) * 0.3;\n' +
+      ' float cap = smoothstep(0.35, 0.8, vUp) * smoothstep(0.0, 0.25, uSnow * 1.25 - sn);\n' +
+      ' float flecks = step(1.0 - 0.3 * uSnow, mudNoise(vMud * 24.0));\n' +
+      ' float snow = clamp(max(cap, flecks * 0.9), 0.0, 1.0);\n' +
+      ' diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.9, 0.96), snow);\n' +
+      ' roughnessFactor = mix(roughnessFactor, 0.85, snow); metalnessFactor *= 1.0 - snow;');
 }
 function paintMud() {
   car.traverse(o => {
@@ -2088,6 +2103,7 @@ function paintMud() {
     }
   });
   mudLevel.value = dirtOf(save.car);
+  snowLevel.value = snowOf(save.car);
 }
 let mudClock = 0;
 function outdoors(dt) {
@@ -2110,10 +2126,15 @@ function outdoors(dt) {
       for (const side of [-1, 1]) for (let n = 0; n < (v > 14 ? 3 : 1); n++) flingMud(side, v, Math.sign(P.v));
     }
   }
+  /* snow piles up on the mountain and melts in the city */
+  if (mode === 'drive') {
+    if (onSnow()) setSnow(snowOf(save.car) + dt * (.02 + v * .0012));
+    else if (snowOf(save.car) > 0) setSnow(snowOf(save.car) - dt * .012);
+  }
   /* car wash */
-  const inside = mode === 'drive' && Math.hypot(P.x - WASH.x, P.z - WASH.z) < 3.5;
+  const inside = mode === 'drive' && WASHES.some(w => !w.off && Math.hypot(P.x - w.x, P.z - w.z) < 3.5);
   if (inside && !washIn) {
-    if (dirtOf(save.car) < .05) toast('✨ Car pehle se saaf hai');
+    if (dirtOf(save.car) < .05 && snowOf(save.car) < .05) toast('✨ Car pehle se saaf hai');
     else if (save.cash < 100) toast('Car wash ke liye ₹100 chahiye');
     else { save.cash -= 100; washing = 4; P.v = 0; store(); toast('🚿 Dhulai chalu... ₹100'); }
   }
@@ -2123,16 +2144,50 @@ function outdoors(dt) {
     brushes.forEach((b, i) => { b.rotation.y += dt * (i ? -12 : 12); });
     if (Math.random() < dt * 30) puff((Math.random() - .5) * 3, .6 + Math.random() * 1.4, (Math.random() - .5) * 4, 0xffffff, .5);
     setDirt(dirtOf(save.car) - dt * .27);
-    if (washing <= 0) { setDirt(0); store(); toast('✨ Car chamak gayi!'); }
+    setSnow(snowOf(save.car) - dt * .27);
+    if (washing <= 0) { setDirt(0); setSnow(0); store(); toast('✨ Car chamak gayi!'); }
   }
   paintMud();
 }
 /* sit the car on the slope: height and tilt */
-function settle() {
+const onSnow = () => Math.hypot(P.x - HILL.x, P.z - HILL.z) < HILL.r && groundY(P.x, P.z) > 6;
+/* ramps in the mud field: drive at them from the city side to jump */
+const RAMPS = [-40, 0, 40];
+function rampY(x, z) {
+  if (x < -330 || x > -320 || !RAMPS.some(r => Math.abs(z - r) < 4)) return 0;
+  return 2.4 * (-320 - x) / 10;
+}
+/* gravity, jumps, landing and springy suspension */
+function carPhysics(dt, ground) {
+  if (P.alt === undefined || dt <= 0 || Math.hypot(P.x - P.lx, P.z - P.lz) > 4) Object.assign(P, { alt: ground, vy: 0, last: ground, bob: 0, bobV: 0, roll: 0, dive: 0, lv: P.v, lh: P.h, air: false });
+  P.lx = P.x; P.lz = P.z;
+  const rise = clamp((ground - P.last) / Math.max(dt, .001), -14, 14);
+  P.last = ground;
+  P.vy -= 18 * dt; P.alt += P.vy * dt;
+  if (P.alt <= ground) {
+    const impact = rise - P.vy;                             // how hard the wheels met the ground
+    if (impact > 4) P.bobV -= Math.min(3, impact * .25);
+    if (impact > 13 && mode === 'drive') crash(impact, { x: P.x + Math.sin(P.h), z: P.z + Math.cos(P.h), hx: .5, hz: .5 });
+    P.alt = ground; P.vy = rise;
+  }
+  P.air = P.alt > ground + .15;
+  const accel = clamp((P.v - P.lv) / Math.max(dt, .001), -40, 40), yaw = clamp(turnTo(P.lh, P.h) / Math.max(dt, .001), -3, 3);
+  P.lv = P.v; P.lh = P.h;
+  const ease = Math.min(1, dt * 7);
+  P.roll += (clamp(yaw * P.v * .0028, -.09, .09) - P.roll) * ease;    // body leans out of a corner
+  P.dive += (clamp(-accel * .0022, -.06, .08) - P.dive) * ease;        // nose dips on braking, lifts on gas
+  P.bobV += (-90 * P.bob - 9 * P.bobV) * dt; P.bob = clamp(P.bob + P.bobV * dt, -.16, .1);
+  car.chassis.rotation.x = P.dive;
+  car.chassis.rotation.z = P.roll;
+  car.chassis.position.y = (modsOf(save.car).big ? car.wheels[0].r * .2 : 0) + P.bob;
+}
+function settle(dt) {
   const s = Math.sin(P.h), c = Math.cos(P.h), at = (side, along) => groundY(P.x + c * side + s * along, P.z - s * side + c * along);
   const front = at(0, 1.7), back = at(0, -1.7), right = at(1, 0), left = at(-1, 0);
-  P.y = Math.max(groundY(P.x, P.z), (front + back) / 2);
-  P.pitch = Math.atan2(front - back, 3.4);
+  carPhysics(dt, Math.max(groundY(P.x, P.z), (front + back) / 2));
+  P.y = P.alt;
+  if (P.air) P.pitch = clamp(Math.atan2(P.vy, Math.max(8, Math.abs(P.v))) * .6 * Math.sign(P.v || 1), -.35, .35);
+  else P.pitch = Math.atan2(front - back, 3.4);
   car.rotation.order = 'YXZ';
   car.position.y = P.y;
   car.rotation.x = -P.pitch;
@@ -2877,6 +2932,11 @@ function layoutCurvy() {
     const s = place(5.5, 5.5, 14, 4, 1, i < 3 ? 26 : 52, stalls, i < 3 ? p => Math.hypot(p.x - ZONE.x, p.z - ZONE.z) < 90 : undefined);
     stalls.push(s); Object.assign(t, { x: s.x, z: s.z });
   });
+  const washes = [WASH];
+  for (const w of WASHES.filter(w => w !== WASH && !w.fixed)) {
+    try { const s = place(6, 6, 12, 6, -1, 120, washes); washes.push(s); Object.assign(w, { x: s.x, z: s.z }); }
+    catch (e) { w.off = true; }
+  }
   taken.push([-30, 30, -30, 30]);
   ROADS.forEach((r, k) => {                                   // lamps and palms along the roadside
     let run = k * 7;
@@ -3029,17 +3089,26 @@ function npcTraffic(dt) {
     const tx = r.x - Math.cos(t.h) * 3.5, tz = r.z + Math.sin(t.h) * 3.5;
     const ease = t.ready ? Math.min(1, dt * 8) : 1;
     t.x += (tx - t.x) * ease; t.z += (tz - t.z) * ease; t.ready = true;
-    t.mesh.position.set(t.x, groundY(t.x, t.z), t.z);
-    t.mesh.rotation.y = t.h;
+    t.kx = (t.kx || 0) * Math.exp(-3 * dt); t.kz = (t.kz || 0) * Math.exp(-3 * dt); t.ks = (t.ks || 0) * Math.exp(-3 * dt);
+    t.ox = ((t.ox || 0) + t.kx * dt) * Math.exp(-.6 * dt); t.oz = ((t.oz || 0) + t.kz * dt) * Math.exp(-.6 * dt);
+    t.spin = ((t.spin || 0) + t.ks * dt) * Math.exp(-.8 * dt);
+    const cx = t.x + t.ox, cz = t.z + t.oz, ch = t.h + t.spin;
+    t.mesh.position.set(cx, groundY(cx, cz), cz);
+    t.mesh.rotation.y = ch;
     spinWheels(t.mesh, t.v, 0, dt);
     for (const k of [-1.4, 0, 1.4]) {                                   // three small boxes fit a turned car closely
-      const other = { x: t.x + Math.sin(t.h) * k, z: t.z + Math.cos(t.h) * k, hx: 1.15, hz: 1.15 };
+      const other = { x: cx + Math.sin(ch) * k, z: cz + Math.cos(ch) * k, hx: 1.15, hz: 1.15 };
       if (!carBox(P.x, P.z, P.h, other)) continue;
       if (mode === 'drive') crash(Math.abs(P.v) + 3, other);
       const d = Math.hypot(P.x - other.x, P.z - other.z) || 1, ux = (P.x - other.x) / d, uz = (P.z - other.z) / d;
       for (let n = 0; n < 25 && carBox(P.x, P.z, P.h, other); n++) {
         if (carHit(P.x + ux * .2, P.z + uz * .2, P.h)) break;
         P.x += ux * .2; P.z += uz * .2;
+      }
+      const push = Math.min(30, Math.abs(P.v)) * .9 * Math.sign(P.v);      // momentum passes to the other car
+      if (mode === 'drive' && Math.abs(push) > 3) {
+        t.kx = Math.sin(P.h) * push; t.kz = Math.cos(P.h) * push; t.v = 0;
+        t.ks = (Math.sin(P.h) * Math.cos(ch) - Math.cos(P.h) * Math.sin(ch) >= 0 ? 1 : -1) * Math.abs(push) * .12;
       }
       P.v *= .5;
       break;
