@@ -778,11 +778,7 @@ function buildWorld() {
   marker.visible = false;
   scene.add(marker);
 
-  for (let i = 0; i < 14; i++) {
-    const t = makeTraffic(CARS[i % CARS.length].key);
-    const road = (Math.floor(Math.random() * 9) - 4) * 60;
-    traffic.push(CURVY ? { mesh: t, road: i < 7 ? 0 : i < 12 ? 1 : 2, dir: i % 2 ? 1 : -1, pos: i * 97, speed: 9 + Math.random() * 6 } : { mesh: t, alongX: i % 2 === 0, road, dir: i % 4 < 2 ? 1 : -1, pos: Math.random() * 480 - 240, speed: 9 + Math.random() * 6 });
-  }
+  addNPCs();
 }
 
 /* ---------- money, missions, shop ---------- */
@@ -1154,6 +1150,7 @@ function update(dt) {
   checkShowroom();
   checkGarage();
   checkStalls();
+  holdOnRoad(dt);
   updatePeople(dt);
   energy = Math.max(0, energy - dt * .25);
   if (passenger && passenger.visible) passenger.animate(dt, false, false);
@@ -1168,28 +1165,8 @@ function update(dt) {
   person.rotation.y = W.h;
   person.animate(dt, W.crouch, W.y > 0);
 
-  if (CURVY) curvyTraffic(dt);
-  else for (const t of traffic) {
-    const ahead = ((t.alongX ? P.x : P.z) - t.pos) * t.dir;
-    const side = Math.abs((t.alongX ? P.z : P.x) - (t.road + (t.alongX ? t.dir : -t.dir) * 3.5));
-    if (!(ahead > 0 && ahead < 9 && side < 3)) t.pos += t.dir * t.speed * dt;
-    if (Math.abs(t.pos) > 245) t.pos = -245 * t.dir;
-    const lane = t.road + (t.alongX ? t.dir : -t.dir) * 3.5;
-    const x = t.alongX ? t.pos : lane, z = t.alongX ? lane : t.pos;
-    t.mesh.position.set(x, 0, z);
-    if (!(ahead > 0 && ahead < 9 && side < 3)) spinWheels(t.mesh, t.speed, 0, dt);
-    t.mesh.rotation.y = t.alongX ? t.dir * Math.PI / 2 : (t.dir > 0 ? 0 : Math.PI);
-    const other = { x, z, hx: t.alongX ? 2.5 : 1.15, hz: t.alongX ? 1.15 : 2.5 };
-    if (carBox(P.x, P.z, P.h, other)) {
-      if (mode === 'drive') crash(Math.abs(P.v) + 3, other);
-      const d = Math.hypot(P.x - x, P.z - z) || 1, ux = (P.x - x) / d, uz = (P.z - z) / d;
-      for (let n = 0; n < 25 && carBox(P.x, P.z, P.h, other); n++) {
-        if (carHit(P.x + ux * .2, P.z + uz * .2, P.h)) break;
-        P.x += ux * .2; P.z += uz * .2;
-      }
-      P.v *= .5;
-    }
-  }
+  npcTraffic(dt);
+  npcWalkers(dt);
 
   if (mission) updateJob(dt);
 
@@ -1375,6 +1352,7 @@ function miniMap() {
     const d = Math.hypot(dx, dy), s = d > 82 ? 82 / d : 1;
     dot(95 + dx * s, 95 + dy * s, '#facc15', 9);
   }
+  for (const t of traffic) dot(X(t.x), Y(t.z), '#f87171', 4);
   if (mode === 'walk') dot(X(P.x), Y(P.z), '#22c55e', 7);
   g.font = '24px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
   g.fillText('🏪', clamp(X(ZONE.x), 30, 160), clamp(Y(ZONE.z), 30, 160));
@@ -1611,7 +1589,45 @@ function showDamage() {
 /* ---------- smoke ---------- */
 const puffs = [];
 let nextPuff = 0, puffClock = 0;
+/* mud thrown by the tyres: small solid lumps that fly back, fall and splat (not smoke) */
+const clods = [];
+let clodMesh, clodBox, nextClod = 0;
+function initClods() {
+  clodMesh = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 0), std(0x2e1c0e, 0, .55), 220);
+  clodMesh.frustumCulled = false;
+  clodBox = new THREE.Object3D();
+  clodBox.scale.setScalar(0); clodBox.updateMatrix();
+  for (let i = 0; i < 220; i++) { clodMesh.setMatrixAt(i, clodBox.matrix); clods.push({ life: 0 }); }
+  scene.add(clodMesh);
+}
+function flingMud(side, speed, forward) {
+  const c = clods[nextClod = (nextClod + 1) % clods.length];
+  const s = Math.sin(P.h), k = Math.cos(P.h), lx = side * (car.halfW - .1 + Math.random() * .25), lz = car.tail + 1 + (Math.random() - .5) * .4;
+  c.x = P.x + k * lx + s * lz; c.z = P.z - s * lx + k * lz; c.y = groundY(c.x, c.z) + .25;
+  const back = -forward * Math.min(9, speed * .3) * (.4 + Math.random()), out = side * Math.random() * 2;
+  c.vx = s * back + k * out; c.vz = k * back - s * out; c.vy = 2 + Math.random() * Math.min(5, 1 + speed * .2);
+  c.size = .03 + Math.random() * Math.random() * .12; c.life = 1.4;
+}
+function updateClods(dt) {
+  if (!clodMesh) return;
+  clods.forEach((c, i) => {
+    if (c.life <= 0) return;
+    c.life -= dt;
+    const floor = groundY(c.x, c.z) + .03;
+    if (c.y > floor || c.vy > 0) { c.vy -= 18 * dt; c.x += c.vx * dt; c.y += c.vy * dt; c.z += c.vz * dt; }
+    const flat = c.y <= floor && c.vy <= 0;
+    if (flat) c.y = floor;
+    clodBox.position.set(c.x, c.y, c.z);
+    clodBox.rotation.set(i, c.life * 9 * !flat, i * 2);
+    clodBox.scale.set(c.size, flat ? c.size * .3 : c.size, c.size);
+    if (c.life <= 0) clodBox.scale.setScalar(0);
+    clodBox.updateMatrix();
+    clodMesh.setMatrixAt(i, clodBox.matrix);
+  });
+  clodMesh.instanceMatrix.needsUpdate = true;
+}
 function initSmoke() {
+  initClods();
   const map = canvasTex(64, (g, s) => {
     const r = g.createRadialGradient(s / 2, s / 2, 0, s / 2, s / 2, s / 2);
     r.addColorStop(0, 'rgba(255,255,255,.9)'); r.addColorStop(1, 'rgba(255,255,255,0)');
@@ -1642,7 +1658,7 @@ function tyreMarks() {
     marks.frustumCulled = false;
     scene.add(marks);
   }
-  if (!P.skid || mode !== 'drive') return;
+  if (mode !== 'drive' || !(P.skid || (inMud(P.x, P.z) && Math.abs(P.v) > 1))) return;
   const spot = Math.round(P.x * 2) + ',' + Math.round(P.z * 2) + ',' + Math.round(P.h * 8);
   if (spot === lastMark) return;                       // standing still: one patch is enough
   lastMark = spot;
@@ -1658,6 +1674,7 @@ function tyreMarks() {
 }
 function smoke(dt) {
   tyreMarks();
+  updateClods(dt);
   puffClock -= dt;
   if (puffClock <= 0 && mode === 'drive') {
     puffClock = .045;
@@ -1693,7 +1710,7 @@ function hillPoint(t, out = 0) {
 /* flat places beside the road: tea stops and the hill garage */
 const PADS = [[.156, -14, 17], [.469, 15, 21], [.781, -14, 17]].map(([t, out, r]) => {
   const p = hillPoint(t);
-  return { x: p.x, z: p.z + (t === .469 ? 15 : -14), r, y: hillHeight(hillRadius(t)), road: p };
+  return { x: p.x, z: p.z + (t === .469 ? 19 : -19), r: 21, hw: t === .469 ? 18 : 14, hd: 15, y: hillHeight(hillRadius(t)), road: p };
 });
 /* how flat the land is here (0..1) and at what height */
 function level(x, z) {
@@ -1706,7 +1723,7 @@ function level(x, z) {
     if (t < -.03) continue;
     if (t > 1) break;
     t = Math.max(0, t);
-    const near = clamp((18 - Math.abs(d - hillRadius(t))) / 10, 0, 1);
+    const near = clamp((21 - Math.abs(d - hillRadius(t))) / 10, 0, 1);
     if (near > w) { w = near; y = hillHeight(hillRadius(t)); }
   }
   for (const p of PADS) {
@@ -1772,8 +1789,162 @@ function addStops() {
   const maggie = { name: 'Maggie Point', icon: '🍜', color: 0xd97706, menu: [['🍜 Plain Maggie', 40, 40], ['🧀 Cheese Maggie', 70, 60], ['🌶️ Masala Maggie', 50, 50]] };
   const chai = Object.assign({}, KINDS[0], { name: 'Pahadi Chai' });
   for (const p of [PADS[0], PADS[2]]) [maggie, chai].forEach((k, i) =>
-    STALLS.push(Object.assign({}, k, { x: p.x + (i ? 6 : -6), z: p.road.z - 10, inside: false, hill: true })));
+    STALLS.push(Object.assign({}, k, { x: p.x + (i ? 6 : -6), z: p.road.z - 19, inside: false, hill: true })));
   GARAGES.push({ x: PADS[1].x, z: PADS[1].z, hill: true });
+}
+function addMudGround() {
+  const mix = new THREE.Color(), wet = new THREE.Color(0x2a1a0d), dry = new THREE.Color(0x6a4a2c);
+  land(MUD.x0, MUD.x1, MUD.z0, MUD.z1, 1.5, (x, y) => {
+    const soft = .5 + .25 * Math.sin(x * .17) + .25 * Math.sin(y * 3 + x * .07);
+    return mix.copy(wet).lerp(dry, clamp(y * .55 + soft * .35, 0, 1)).getHex();
+  });
+  const mesh = scene.children[scene.children.length - 1], at = mesh.geometry.attributes.position, uv = [];
+  for (let i = 0; i < at.count; i++) uv.push(at.getX(i) / 14, at.getZ(i) / 14);
+  mesh.geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  mesh.material.map = canvasTex(512, (g, s) => {
+    g.fillStyle = '#d8d8d8'; g.fillRect(0, 0, s, s);
+    for (let i = 0; i < 9000; i++) {
+      g.fillStyle = Math.random() < .45 ? 'rgba(255,255,255,.35)' : 'rgba(40,25,10,.3)';
+      g.beginPath(); g.arc(Math.random() * s, Math.random() * s, .5 + Math.random() * Math.random() * 6, 0, 7); g.fill();
+    }
+  });
+  const water = new THREE.MeshStandardMaterial({ color: 0x3a2a18, metalness: .55, roughness: .08, transparent: true, opacity: .9, depthWrite: false });
+  let made = 0;
+  for (let i = 1; i < 600 && made < 38; i++) {
+    const x = MUD.x0 + 16 + (i * 47.3 % (MUD.x1 - MUD.x0 - 32)), z = MUD.z0 + 16 + (i * 29.9 % (MUD.z1 - MUD.z0 - 32));
+    const r = 1.2 + (i % 5) * .45;
+    if ([[0, 0], [r, 0], [-r, 0], [0, r], [0, -r]].some(([a, b]) => bareY(x + a, z + b) > .12)) continue;
+    const pool = part(new THREE.CircleGeometry(r, 24), water, x, .1, z, scene);
+    pool.rotation.set(-Math.PI / 2, 0, i); pool.scale.y = .6;
+    made++;
+  }
+}
+/* ---------- the Manali road: tarmac with lane lines, snow patches, tyre tracks and snow banks ---------- */
+function roadArt(snow) {
+  return canvasTex(512, (g, s) => {
+    noise('#373c46', 9000)(g, s);
+    g.fillStyle = '#e8edf3'; g.fillRect(s * .05, 0, 8, s); g.fillRect(s * .95 - 8, 0, 8, s);
+    g.fillStyle = '#facc15'; g.fillRect(s / 2 - 5, 0, 10, s * .5);
+    if (!snow) return;
+    const blob = (x, y, r, a) => {
+      for (const dy of [-s, 0, s]) {                       // repeat without a seam
+        const fill = g.createRadialGradient(x, y + dy, 0, x, y + dy, r);
+        fill.addColorStop(0, 'rgba(244,248,253,' + a + ')'); fill.addColorStop(.6, 'rgba(236,243,251,' + a * .75 + ')'); fill.addColorStop(1, 'rgba(236,243,251,0)');
+        g.fillStyle = fill; g.fillRect(x - r, y + dy - r, r * 2, r * 2);
+      }
+    };
+    for (let i = 0; i < 170 * snow; i++) {
+      const x = (Math.random() < .5 ? 0 : s) + (Math.random() - .5) * s * .24;
+      blob(x, Math.random() * s, 8 + Math.random() * 18, .5 + .4 * snow);
+    }
+    for (const x of [.3, .7]) { g.fillStyle = 'rgba(20,24,32,.22)'; g.fillRect(s * x - 22, 0, 44, s); }   // soft wheel tracks
+  });
+}
+function addManaliRoad() {
+  const strip = (from, to, snow) => {
+    const pos = [], uv = [], index = [], steps = Math.round((to - from) * 640);
+    let run = 0, prev = hillPoint(from);
+    for (let i = 0; i <= steps; i++) {
+      const t = from + (to - from) * i / steps, mid = hillPoint(t);
+      run += Math.hypot(mid.x - prev.x, mid.z - prev.z); prev = mid;
+      for (const side of [-5.6, 5.6]) {
+        const p = hillPoint(t, side);
+        pos.push(p.x, bareY(p.x, p.z) + .12, p.z);
+        uv.push(side < 0 ? 0 : 1, run / 12);
+      }
+      if (i) index.push(i * 2 - 2, i * 2 - 1, i * 2, i * 2 - 1, i * 2 + 1, i * 2);
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    geo.setIndex(index);
+    geo.computeVertexNormals();
+    const road = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ map: roadArt(snow), roughness: .75, side: THREE.DoubleSide }));
+    road.receiveShadow = true;
+    scene.add(road);
+  };
+  strip(0, .12, 0); strip(.12, .4, .35); strip(.4, .7, .65); strip(.7, 1, 1);
+  /* snow piled along both edges, bigger higher up */
+  const heaps = [];
+  for (let i = 90; i < 1000; i++) for (const side of [-1, 1]) {
+    const t = i / 1000, p = hillPoint(t, side * (7.8 + Math.random() * .5));
+    if (PADS.some(q => Math.hypot(p.x - q.x, p.z - q.z) < q.r + 1)) continue;
+    heaps.push({ x: p.x, y: bareY(p.x, p.z), z: p.z, s: (.4 + t * .6) * (.7 + Math.random() * .5) });
+  }
+  const bank = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 1), std(0xf1f5fb, 0, .9), heaps.length), o = new THREE.Object3D();
+  heaps.forEach((h, i) => {
+    o.position.set(h.x, h.y, h.z); o.rotation.y = i; o.scale.set(h.s, h.s * .45, h.s * 1.3); o.updateMatrix();
+    bank.setMatrixAt(i, o.matrix);
+  });
+  bank.frustumCulled = false; bank.receiveShadow = true;
+  scene.add(bank);
+}
+/* guard rails on both edges of the mountain road, open where the tea stops and garage are */
+const inYard = (x, z, edge) => PADS.some(p => Math.abs(x - p.x) < p.hw - edge && Math.abs(z - p.z) < p.hd - edge * 0);
+function addGuardRails() {
+  const posts = [], beams = [];
+  for (const side of [-6.4, 6.4]) {
+    let last = hillPoint(.004, side);
+    for (let i = 1; i <= 2000; i++) {
+      const p = hillPoint(.004 + i / 2000 * .996, side), len = Math.hypot(p.x - last.x, p.z - last.z);
+      if (len < 3 && i < 2000) continue;
+      const mx = (p.x + last.x) / 2, mz = (p.z + last.z) / 2;
+      if (!inYard(mx, mz, 0)) {
+        posts.push({ x: p.x, y: bareY(p.x, p.z) + .55, z: p.z });
+        const y0 = bareY(last.x, last.z), y1 = bareY(p.x, p.z);
+        beams.push({ x: mx, y: (y0 + y1) / 2, z: mz, len: len + .2, turn: Math.atan2(p.x - last.x, p.z - last.z), tilt: -Math.atan2(y1 - y0, len) });
+      }
+      last = p;
+    }
+  }
+  instanced(new THREE.BoxGeometry(.22, 1.1, .22), std(0x334155, .4, .6), posts);
+  const rail = new THREE.InstancedMesh(new THREE.BoxGeometry(.16, .32, 1), std(0xd9dee6, .6, .35), beams.length), o = new THREE.Object3D();
+  beams.forEach((b, i) => {
+    o.position.set(b.x, b.y + .85, b.z); o.rotation.set(b.tilt, b.turn, 0, 'YXZ'); o.scale.set(1, 1, b.len); o.updateMatrix();
+    rail.setMatrixAt(i, o.matrix);
+  });
+  rail.frustumCulled = false;
+  scene.add(rail);
+}
+/* physics on the mountain: the rails hold the car on the road, and it cannot drive up steep slopes */
+function roadSpot(x, z) {                                   // nearest loop of the mountain road
+  const dx = x - HILL.x, dz = z - HILL.z, d = Math.hypot(dx, dz), a = Math.atan2(dz, dx);
+  let turn = (a - Math.PI) % (Math.PI * 2), best = null;
+  if (turn < 0) turn += Math.PI * 2;
+  for (let k = 0; k < 3; k++) {
+    const t = (turn + k * Math.PI * 2) / (Math.PI * HILL.turns);
+    if (t > 1) break;
+    const off = d - hillRadius(t);
+    if (!best || Math.abs(off) < Math.abs(best.off)) best = { off, r: hillRadius(t), a };
+  }
+  return best;
+}
+const RAIL_LIMIT = 5.2;
+function onMountainRoad(x, z) {
+  const spot = roadSpot(x, z);
+  return !!spot && Math.abs(spot.off) <= RAIL_LIMIT + .01;
+}
+let lastSpot = null;
+function holdOnRoad(dt) {
+  const was = lastSpot;
+  if (mode === 'drive' && was && Math.hypot(P.x - was.x, P.z - was.z) < 4) {     // not just spawned somewhere else
+    const moved = Math.hypot(P.x - was.x, P.z - was.z);
+    const safe = (x, z) => onMountainRoad(x, z) || inYard(x, z, 1) || Math.hypot(x - HILL.x, z - HILL.z) < HILL.top + 8 || Math.hypot(x - hillPoint(0).x, z) < 14;
+    if (Math.hypot(P.x - HILL.x, P.z - HILL.z) < HILL.r + 6 && safe(was.x, was.z) && !safe(P.x, P.z)) {
+      const spot = roadSpot(was.x, was.z);
+      if (spot && Math.abs(spot.off) <= RAIL_LIMIT + 2) {
+        const now = roadSpot(P.x, P.z), off = clamp(now.off, -RAIL_LIMIT, RAIL_LIMIT);
+        const hit = Math.abs(now.off - off) / Math.max(dt, .001);             // how hard it met the rail
+        const at = { x: HILL.x + Math.cos(now.a) * (now.r + off), z: HILL.z + Math.sin(now.a) * (now.r + off) };
+        crash(hit, { x: P.x, z: P.z, hx: .2, hz: .2 });
+        P.x = at.x; P.z = at.z; P.v *= Math.pow(.4, dt);
+      } else { P.x = was.x; P.z = was.z; P.v *= -.3; }
+    } else if (moved > .001 && !inMud(P.x, P.z) && !onMountainRoad(P.x, P.z) && !inYard(P.x, P.z, 0) &&
+      (groundY(P.x, P.z) - groundY(was.x, was.z)) / moved > .45) {             // too steep to climb
+      P.x = was.x; P.z = was.z; P.v *= -.25;
+    }
+  }
+  lastSpot = { x: P.x, z: P.z };
 }
 function addOutdoors() {
   /* flat ground out to the new places */
@@ -1786,26 +1957,13 @@ function addOutdoors() {
     if (y < 1) return 0x5f7f52;
     return patch > .9 ? 0x6b6a48 : patch > 0 ? 0x3b753a : 0x336a35;
   });
-  land(MUD.x0, MUD.x1, MUD.z0, MUD.z1, 3, (x, y, z, n) => y < .15 ? 0x3b2a1a : n > 2 ? 0x5c4026 : 0x6e4d2e);
-  /* the winding road up the mountain */
-  const pos = [], index = [];
-  for (let i = 0; i <= 640; i++) {
-    for (const side of [-5, 5]) {
-      const p = hillPoint(i / 640, side);
-      pos.push(p.x, bareY(p.x, p.z) + .11, p.z);
-    }
-    if (i) index.push(i * 2 - 2, i * 2 - 1, i * 2, i * 2 - 1, i * 2 + 1, i * 2);
+  addMudGround();
+  addManaliRoad();
+  for (const p of PADS) {                                  // parking yard beside the road, never on top of it
+    const out = Math.sign(p.z - p.road.z), from = 6.2, to = p.hd + Math.abs(p.z - p.road.z);
+    part(new THREE.BoxGeometry(p.hw * 2, .1, to - from), std(0x8b8378, 0, 1), p.x, p.y + .05, p.road.z + out * (from + to) / 2, scene);
   }
-  const road = new THREE.BufferGeometry();
-  road.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  road.setIndex(index);
-  road.computeVertexNormals();
-  scene.add(new THREE.Mesh(road, new THREE.MeshStandardMaterial({ color: 0x3f4450, roughness: .9, side: THREE.DoubleSide })));
-  for (const p of PADS) part(new THREE.CylinderGeometry(p.r, p.r, .1, 36), std(0x8b8378, 0, 1), p.x, p.y + .05, p.z, scene);
-  /* yellow marker stones along the edge */
-  const stones = [];
-  for (let i = 4; i < 200; i++) { const p = hillPoint(i / 200, 6.4); if (PADS.every(q => Math.hypot(p.x - q.x, p.z - q.z) > q.r)) stones.push({ x: p.x, y: bareY(p.x, p.z) + .45, z: p.z }); }
-  instanced(new THREE.BoxGeometry(.5, .9, .5), std(0xfacc15, 0, .8), stones);
+  addGuardRails();
   /* pine forest, kept off the road */
   const pines = [], clearOfRoad = (x, z) => level(x, z).w === 0;
   for (let i = 1; i < 1400 && pines.length < 520; i++) {
@@ -1874,7 +2032,11 @@ function addOutdoors() {
   for (let i = 0; i < 700; i++) flakes.push((i * 37.7 % 60) - 30, i * 13.3 % 30, (i * 71.9 % 60) - 30);
   const air = new THREE.BufferGeometry();
   air.setAttribute('position', new THREE.Float32BufferAttribute(flakes, 3));
-  snowfall = new THREE.Points(air, new THREE.PointsMaterial({ color: 0xffffff, size: .22, transparent: true, opacity: .85 }));
+  snowfall = new THREE.Points(air, new THREE.PointsMaterial({ color: 0xffffff, size: .3, transparent: true, opacity: .9, depthWrite: false, map: canvasTex(32, (g, s) => {
+    const r = g.createRadialGradient(s / 2, s / 2, 0, s / 2, s / 2, s / 2);
+    r.addColorStop(0, '#fff'); r.addColorStop(.5, 'rgba(255,255,255,.8)'); r.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = r; g.fillRect(0, 0, s, s);
+  }) }));
   snowfall.frustumCulled = false;
   snowfall.visible = false;
   scene.add(snowfall);
@@ -1910,11 +2072,14 @@ function muddyShader(shader) {
     ' float b = mix(mix(mudHash(i+vec3(0,0,1)), mudHash(i+vec3(1,0,1)), f.x), mix(mudHash(i+vec3(0,1,1)), mudHash(i+vec3(1,1,1)), f.x), f.y);\n' +
     ' return mix(a, b, f.z); }\n' +
     shader.fragmentShader.replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n' +
-      ' float low = 1.0 - smoothstep(0.2, 1.7, vMud.y);\n' +
-      ' float n = mudNoise(vMud * 3.0) * 0.65 + mudNoise(vMud * 11.0) * 0.35;\n' +
-      ' float mud = smoothstep(0.0, 0.12, n - (1.0 - uMud * (0.45 + 0.45 * low)));\n' +
-      ' diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.23, 0.14, 0.06) * (0.7 + 0.6 * mudNoise(vMud * 23.0)), mud);\n' +
-      ' roughnessFactor = mix(roughnessFactor, 1.0, mud); metalnessFactor *= 1.0 - mud;');
+      ' float low = 1.0 - smoothstep(0.25, 1.15, vMud.y + 0.35 * (mudNoise(vMud * 5.0) - 0.5));\n' +
+      ' float n = mudNoise(vMud * 4.0) * 0.6 + mudNoise(vMud * 14.0) * 0.4;\n' +
+      ' float thick = low * smoothstep(0.0, 0.3, uMud * 1.3 - n);\n' +
+      ' float specks = step(1.0 - 0.22 * uMud * (0.35 + low), mudNoise(vMud * 28.0));\n' +
+      ' float mud = clamp(max(thick, specks * 0.85), 0.0, 1.0);\n' +
+      ' vec3 mudCol = mix(vec3(0.045, 0.025, 0.012), vec3(0.14, 0.085, 0.045), mudNoise(vMud * 9.0));\n' +
+      ' diffuseColor.rgb = mix(diffuseColor.rgb, mudCol, mud);\n' +
+      ' roughnessFactor = mix(roughnessFactor, 0.6 + 0.35 * mudNoise(vMud * 6.0), mud); metalnessFactor *= 1.0 - mud;');
 }
 function paintMud() {
   car.traverse(o => {
@@ -1940,9 +2105,9 @@ function outdoors(dt) {
     const top = Math.max(13, CARS[save.car].top * .4);                    // mud holds the car back
     if (v > top) P.v -= Math.sign(P.v) * Math.min(v - top, 45 * dt);
     mudClock -= dt;
-    if (v > 4 && mudClock <= 0) {
-      mudClock = .05;
-      for (const side of [-1, 1]) puff(side * car.halfW, .4, car.tail + .8, 0x5c4026, .7);
+    if (v > 3 && mudClock <= 0) {
+      mudClock = .03;
+      for (const side of [-1, 1]) for (let n = 0; n < (v > 14 ? 3 : 1); n++) flingMud(side, v, Math.sign(P.v));
     }
   }
   /* car wash */
@@ -2792,29 +2957,83 @@ function curvyWorld() {
   for (const [x, z] of palmSpots) buildings.push({ x, z, hx: .35, hz: .35 });
   for (const [x, z] of lampSpots) buildings.push({ x, z, hx: .18, hz: .18 });
 }
-/* traffic follows the two ring roads and the roundabout */
-function curvyTraffic(dt) {
+/* ---------- NPC cars and NPC people: they roam the road network and turn at junctions ---------- */
+const npcNodes = [], walkers = [];
+function buildNpcNodes() {
+  if (CURVY) return npcNodes.push(...NODES.filter(n => n.next.size));
+  const grid = [];
+  for (let i = 0; i < 9; i++) for (let j = 0; j < 9; j++) grid.push({ x: (i - 4) * 60, z: (j - 4) * 60, next: new Set() });
+  grid.forEach((n, k) => {
+    if (k >= 9) { n.next.add(grid[k - 9]); grid[k - 9].next.add(n); }
+    if (k % 9) { n.next.add(grid[k - 1]); grid[k - 1].next.add(n); }
+  });
+  npcNodes.push(...grid);
+}
+const pick = list => list[Math.floor(Math.random() * list.length)];
+function placeOnRoad(a, from) {
+  a.from = from; a.to = pick([...from.next]); a.s = 0;
+  a.h = Math.atan2(a.to.x - a.from.x, a.to.z - a.from.z);
+}
+/* move along the current road; at a junction choose a new one (U-turn only at a dead end) */
+function roam(a, dist) {
+  let len = Math.hypot(a.to.x - a.from.x, a.to.z - a.from.z);
+  a.s += dist;
+  while (a.s >= len) {
+    a.s -= len;
+    const ways = [...a.to.next].filter(n => n !== a.from);
+    const next = ways.length ? pick(ways) : a.from;
+    a.from = a.to; a.to = next;
+    len = Math.hypot(a.to.x - a.from.x, a.to.z - a.from.z);
+  }
+  const f = a.s / len;
+  return { x: a.from.x + (a.to.x - a.from.x) * f, z: a.from.z + (a.to.z - a.from.z) * f, h: Math.atan2(a.to.x - a.from.x, a.to.z - a.from.z) };
+}
+function addNPCs() {
+  buildNpcNodes();
+  for (let i = 0; i < 18; i++) {
+    const t = { mesh: makeTraffic(CARS[i % CARS.length].key), speed: 9 + Math.random() * 6, v: 0 };
+    let n, tries = 0;
+    do n = pick(npcNodes); while (++tries < 40 && (Math.hypot(n.x - P.x, n.z - P.z) < 30 || traffic.some(o => Math.hypot(o.x - n.x, o.z - n.z) < 15)));
+    placeOnRoad(t, n); t.x = n.x; t.z = n.z;
+    traffic.push(t);
+  }
+  const shirts = [0xef4444, 0x22c55e, 0xf59e0b, 0x8b5cf6, 0xec4899, 0x14b8a6, 0xf8fafc, 0x2563eb];
+  for (let i = 0; i < 10; i++) {
+    const p = makePerson(shirts[i % shirts.length]);
+    p.traverse(o => o.castShadow = false);
+    scene.add(p);
+    const w = { p, side: i % 2 ? 1 : -1, speed: 1.6 + Math.random() * 1.6, shy: 0, sx: 0, sz: 0 };
+    respawnWalker(w, P);
+    walkers.push(w);
+  }
+}
+/* people who get far away come back on a footpath near you */
+function respawnWalker(w, f) {
+  const near = npcNodes.filter(n => { const d = Math.hypot(n.x - f.x, n.z - f.z); return d > 18 && d < 65; });
+  placeOnRoad(w, pick(near.length ? near : npcNodes));
+  w.s = Math.random() * Math.hypot(w.to.x - w.from.x, w.to.z - w.from.z) * .9;
+}
+function npcTraffic(dt) {
+  const me = mode === 'drive' ? P : W;
+  const blocking = (t, o, reach) => {
+    const dx = o.x - t.x, dz = o.z - t.z, ahead = dx * Math.sin(t.h) + dz * Math.cos(t.h);
+    return ahead > 0 && ahead < reach && Math.abs(dx * Math.cos(t.h) - dz * Math.sin(t.h)) < 2.6;
+  };
   for (const t of traffic) {
-    const r = ROADS[t.road];
-    if (!t.len) { t.len = [0]; for (let i = 1; i < r.length; i++) t.len.push(t.len[i - 1] + Math.hypot(r[i].x - r[i - 1].x, r[i].z - r[i - 1].z)); }
-    const total = t.len[r.length - 1];
-    const at = s => {
-      s = (s % total + total) % total;
-      let i = 1;
-      while (i < r.length - 1 && t.len[i] < s) i++;
-      const a = r[i - 1], b = r[i], f = (s - t.len[i - 1]) / (t.len[i] - t.len[i - 1] || 1);
-      const h = Math.atan2((b.x - a.x) * t.dir, (b.z - a.z) * t.dir);
-      return { x: a.x + (b.x - a.x) * f - Math.cos(h) * 3.5, z: a.z + (b.z - a.z) * f + Math.sin(h) * 3.5, h };
-    };
-    let p = at(t.pos);
-    const ahead = (P.x - p.x) * Math.sin(p.h) + (P.z - p.z) * Math.cos(p.h);
-    const side = Math.abs((P.x - p.x) * Math.cos(p.h) - (P.z - p.z) * Math.sin(p.h));
-    const stopped = ahead > 0 && ahead < 9 && side < 3;
-    if (!stopped) { t.pos += t.dir * t.speed * dt; p = at(t.pos); spinWheels(t.mesh, t.speed, 0, dt); }
-    t.mesh.position.set(p.x, 0, p.z);
-    t.mesh.rotation.y = p.h;
-    for (const k of [-1.4, 0, 1.4]) {                       // three small boxes fit a turned car closely
-      const other = { x: p.x + Math.sin(p.h) * k, z: p.z + Math.cos(p.h) * k, hx: 1.15, hz: 1.15 };
+    const queue = traffic.some(o => o !== t && Math.cos(o.h - t.h) > .6 && blocking(t, o, 8));
+    t.wait = queue ? (t.wait || 0) + dt : 0;
+    const stop = blocking(t, me, 9) || (queue && t.wait < 4);            // after 4 s, move on so jams clear
+    t.v += ((stop ? 0 : t.speed) - t.v) * Math.min(1, dt * (stop ? 8 : 2));
+    const r = roam(t, t.v * dt);
+    t.h += turnTo(t.h, r.h) * Math.min(1, dt * 5);                    // turn gently, not in one jump
+    const tx = r.x - Math.cos(t.h) * 3.5, tz = r.z + Math.sin(t.h) * 3.5;
+    const ease = t.ready ? Math.min(1, dt * 8) : 1;
+    t.x += (tx - t.x) * ease; t.z += (tz - t.z) * ease; t.ready = true;
+    t.mesh.position.set(t.x, groundY(t.x, t.z), t.z);
+    t.mesh.rotation.y = t.h;
+    spinWheels(t.mesh, t.v, 0, dt);
+    for (const k of [-1.4, 0, 1.4]) {                                   // three small boxes fit a turned car closely
+      const other = { x: t.x + Math.sin(t.h) * k, z: t.z + Math.cos(t.h) * k, hx: 1.15, hz: 1.15 };
       if (!carBox(P.x, P.z, P.h, other)) continue;
       if (mode === 'drive') crash(Math.abs(P.v) + 3, other);
       const d = Math.hypot(P.x - other.x, P.z - other.z) || 1, ux = (P.x - other.x) / d, uz = (P.z - other.z) / d;
@@ -2825,6 +3044,24 @@ function curvyTraffic(dt) {
       P.v *= .5;
       break;
     }
+  }
+}
+function npcWalkers(dt) {
+  const f = mode === 'drive' ? P : W;
+  for (const w of walkers) {
+    if (Math.hypot(w.p.position.x - f.x, w.p.position.z - f.z) > 95) { respawnWalker(w, f); w.sx = w.sz = w.shy = 0; }
+    const r = roam(w, w.speed * dt), off = 8.5 * w.side;
+    let x = r.x + Math.cos(r.h) * off, z = r.z - Math.sin(r.h) * off;
+    // jump out of the way of your car
+    const dx = x + w.sx - P.x, dz = z + w.sz - P.z, d = Math.hypot(dx, dz) || 1;
+    if (mode === 'drive' && Math.abs(P.v) > 2 && d < 5) { w.sx += dx / d * 12 * dt; w.sz += dz / d * 12 * dt; w.shy = 1.5; }
+    else if ((w.shy -= dt) < 0) { w.sx *= 1 - Math.min(1, dt); w.sz *= 1 - Math.min(1, dt); }
+    x += w.sx; z += w.sz;
+    const mx = x - w.p.position.x, mz = z - w.p.position.z;
+    if (Math.hypot(mx, mz) > .001 && Math.hypot(mx, mz) < 2) w.p.rotation.y += turnTo(w.p.rotation.y, Math.atan2(mx, mz)) * Math.min(1, dt * 8);
+    w.p.position.set(x, groundY(x, z), z);
+    w.p.visible = Math.hypot(x - f.x, z - f.z) < 70;
+    if (w.p.visible) w.p.animate(dt, false, false);
   }
 }
 
