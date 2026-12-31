@@ -1681,7 +1681,12 @@ function smoke(dt) {
   puffClock -= dt;
   if (puffClock <= 0 && mode === 'drive') {
     puffClock = .045;
-    if (P.skid) for (const side of [-1, 1]) {
+    const muddy = inMud(P.x, P.z);
+    if (muddy && P.skid) {                               // on mud the spinning wheels throw mud, not smoke
+      for (const side of [-1, 1]) for (let n = 0; n < (P.burn ? 5 : 3); n++) flingMud(side, P.burn ? 30 : Math.abs(P.v), P.burn ? 1 : Math.sign(P.v));
+      if (P.burn) setDirt(dirtOf(save.car) + .006);
+    }
+    if (P.skid && !muddy) for (const side of [-1, 1]) {
       puff(side * (car.halfW - .2), .3, car.tail + 1, 0xd1d5db, P.burn ? 2 : 1);
       if (P.burn) puff(side * (car.halfW + .1 + Math.random() * .5), .5, car.tail - .4 - Math.random(), 0xe5e7eb, 2.4);   // thick cloud behind
     }
