@@ -125,7 +125,7 @@ nav { display: none; }
   <button class="play-btn" id="friendsBtn">👥 DOSTO KE SATH</button>
   <button class="play-btn" id="installBtn">📲 INSTALL</button>
   <p id="installHelp" style="display:none;font-size:12px;margin-top:8px;line-height:1.5">Chrome me ⋮ menu kholo, phir <b>Add to Home screen</b> ya <b>Install app</b> dabao.</p>
-  <div class="ver">v26</div>
+  <div class="ver">v27</div>
 </main>
 
 <div id="friendsModal" style="display:none;position:fixed;inset:0;z-index:999;background:rgba(9,13,22,.95);color:#fff;text-align:center;padding:24px 16px;overflow-y:auto">
@@ -2900,6 +2900,8 @@ function buildCockpit() {
     return m;
   };
   const dashY = eyeY - .5, dashZ = 1;
+  const topY = eyeY + .24, topZ = .35;
+  const floorY = eyeY - 1.14, sill = dashY + .06, backZ = -1.3, cabinLen = dashZ + .3 - backZ, cabinZ = (dashZ + .3 + backZ) / 2;
   boxAt(w * 2, .22, .42, dark, 0, dashY - .08, dashZ);
   boxAt(w * 2, .05, .5, soft, 0, dashY + .05, dashZ + .03);
   boxAt(.5, .2, .06, trim, seat, dashY + .06, dashZ - .2);                          // meter hood
@@ -2910,15 +2912,24 @@ function buildCockpit() {
   const bonnet = boxAt(w * 1.75, .05, long, paint, 0, dashY - .06, bonnetZ);
   bonnet.rotation.x = .08;
   boxAt(w * .6, .04, long * .9, paint, 0, dashY - .03, bonnetZ).rotation.x = .08;
-  const topY = eyeY + .24, topZ = .35;
   for (const x of [-1, 1]) {
     bar([x * w, dashY, dashZ + .2], [x * (w - .14), topY, topZ], .1, dark);        // windscreen pillars
-    boxAt(.12, .34, 1.9, soft, x * (w + .02), dashY - .14, .1);                     // door
-    boxAt(.14, .06, 1.9, dark, x * (w + .01), dashY + .06, .1);
-    bar([x * (w - .14), topY, topZ], [x * (w - .14), topY, -.9], .09, dark);
+    boxAt(.12, sill - floorY, cabinLen, soft, x * (w + .02), (sill + floorY) / 2, cabinZ);   // door, right down to the floor
+    boxAt(.14, .06, cabinLen, dark, x * (w + .01), sill, cabinZ);
+    bar([x * (w - .14), topY, topZ], [x * (w - .14), topY, backZ], .09, dark);
+    bar([x * w, sill, -.62], [x * (w - .14), topY, -.62], .11, dark);                // middle pillar
+    bar([x * w, sill, backZ], [x * (w - .14), topY, backZ], .2, dark);               // rear pillar
+    boxAt(.08, sill - floorY, geo.nose - dashZ - .3, paint, x * w * .875, (sill + floorY) / 2 - .06, (geo.nose + dashZ + .3) / 2); // front wing under the bonnet
   }
   boxAt(w * 2 - .2, .09, .16, dark, 0, topY + .02, topZ);                            // roof edge
-  boxAt(w * 2 - .24, .05, 1.3, soft, 0, topY + .09, -.35);
+  boxAt(w * 2 - .2, .06, topZ - backZ, soft, 0, topY + .09, (topZ + backZ) / 2);     // roof
+  boxAt(w * 2 - .2, .09, .16, dark, 0, topY + .02, backZ);
+  /* floor, the wall under the dashboard and the back of the cabin, so the road never shows through */
+  boxAt(w * 2 + .16, .08, cabinLen, dark, 0, floorY - .02, cabinZ);
+  boxAt(w * 2 + .16, dashY - floorY, .1, dark, 0, (dashY + floorY) / 2, dashZ + .24);
+  boxAt(w * 2 + .16, sill - floorY, .1, soft, 0, (sill + floorY) / 2, backZ);
+  boxAt(w * 2, .05, .36, dark, 0, sill, backZ + .18);                                // parcel shelf
+  boxAt(w * 2 - .2, sill - floorY - .35, .14, std(0x6b3f24, .1, .6), 0, floorY + .22, backZ + .4); // back seat
   boxAt(.3, .09, .04, dark, 0, topY - .1, topZ - .04);                               // rear-view mirror
   boxAt(.26, .06, .02, trim, 0, topY - .1, topZ - .065);
   /* live instrument cluster and music screen */
@@ -2974,6 +2985,7 @@ function buildCockpit() {
     add(new THREE.SphereGeometry(.05, 14, 10), skin, x * .19, .055, -.02, wheel);
     bar([seat + x * .2, dashY, dashZ - .46], [seat + x * .3, dashY - .28, .12], .09, shirt);
   }
+  g.traverse(o => { if (o.material && o.material !== paint) o.material.userData.muddy = true; });
   g.userData = { wheel, eyeY, seat, cluster, media, drawn: 0, key: car.carIndex + ':' + car.paint.color.getHex() };
   return g;
 }
