@@ -125,7 +125,7 @@ nav { display: none; }
   <button class="play-btn" id="friendsBtn">👥 DOSTO KE SATH</button>
   <button class="play-btn" id="installBtn">📲 INSTALL</button>
   <p id="installHelp" style="display:none;font-size:12px;margin-top:8px;line-height:1.5">Chrome me ⋮ menu kholo, phir <b>Add to Home screen</b> ya <b>Install app</b> dabao.</p>
-  <div class="ver">v18</div>
+  <div class="ver">v19</div>
 </main>
 
 <div id="friendsModal" style="display:none;position:fixed;inset:0;z-index:999;background:rgba(9,13,22,.95);color:#fff;text-align:center;padding:24px 16px;overflow-y:auto">
@@ -151,13 +151,13 @@ nav { display: none; }
       <button class="icon-btn" id="songNext" style="flex:1">⏭</button>
       <button class="icon-btn" id="songStop" style="flex:1">⏹</button>
     </div>
+    <a id="songLink" target="_blank" rel="noopener" style="display:block;text-align:center;color:#7dd3fc;font-size:12px;padding:5px">▶ Nahi chala? YouTube me kholo</a>
   </div>
   <div id="threeContainer"></div>
   <div class="top-left-hud">
     <div class="cash-pill" id="cashText">₹0</div>
-    <div class="hud-pill"><span id="speedText">0 km/h</span><span class="gear-box" id="gearText">N</span></div>
-    <div class="hud-pill" id="rpmText">900 rpm</div>
-    <button class="hud-pill" id="gearModeBtn" style="pointer-events:auto;cursor:pointer;display:block">🚗 NORMAL</button>
+    <div class="hud-pill"><span id="speedText">0 km/h</span><span class="gear-box" id="gearText">N</span> <small id="rpmText">900 rpm</small></div>
+    <button class="hud-pill" id="gearModeBtn" style="pointer-events:auto;cursor:pointer;color:#fff">🚗 NORMAL</button>
     <div class="hud-pill" id="damageText">🔧 100%</div>
     <div class="hud-pill" id="timeText">☀️ Din</div>
     <div class="hud-pill" id="energyText">⚡ 0%</div>
@@ -2982,6 +2982,7 @@ function playSong(i) {
   frame.referrerPolicy = 'strict-origin-when-cross-origin';
   frame.src = 'https://www.youtube.com/embed/' + SONGS[songAt] + '?autoplay=1&playsinline=1&loop=1&playlist=' + rest.join(',');
   $('songFrame').replaceChildren(frame);
+  $('songLink').href = 'https://youtu.be/' + SONGS[songAt];
   $('songBox').style.display = 'block';
 }
 function stopSongs() {

@@ -1,5 +1,5 @@
 // Keeps a copy of the game on the phone. Newest version is used when there is internet.
-const CACHE = 'pavan-car-v18';
+const CACHE = 'pavan-car-v19';
 const FILES = ['./', 'index.html', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png',
   'https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js',
   'https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/objects/Reflector.js',
