@@ -125,7 +125,7 @@ nav { display: none; }
   <button class="play-btn" id="friendsBtn">👥 DOSTO KE SATH</button>
   <button class="play-btn" id="installBtn">📲 INSTALL</button>
   <p id="installHelp" style="display:none;font-size:12px;margin-top:8px;line-height:1.5">Chrome me ⋮ menu kholo, phir <b>Add to Home screen</b> ya <b>Install app</b> dabao.</p>
-  <div class="ver">v19</div>
+  <div class="ver">v20</div>
 </main>
 
 <div id="friendsModal" style="display:none;position:fixed;inset:0;z-index:999;background:rgba(9,13,22,.95);color:#fff;text-align:center;padding:24px 16px;overflow-y:auto">
@@ -151,7 +151,9 @@ nav { display: none; }
       <button class="icon-btn" id="songNext" style="flex:1">⏭</button>
       <button class="icon-btn" id="songStop" style="flex:1">⏹</button>
     </div>
-    <a id="songLink" target="_blank" rel="noopener" style="display:block;text-align:center;color:#7dd3fc;font-size:12px;padding:5px">▶ Nahi chala? YouTube me kholo</a>
+    <div id="songName" style="color:#fde047;font-size:12px;text-align:center;padding:4px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis"></div>
+    <label class="icon-btn" style="display:block;text-align:center;margin-top:4px">📁 Phone se gaane jodo<input id="songFiles" type="file" accept="audio/*" multiple style="display:none"></label>
+    <button class="icon-btn" id="songClear" style="display:none;width:100%;margin-top:4px">🗑 Mere gaane hatao</button>
   </div>
   <div id="threeContainer"></div>
   <div class="top-left-hud">
@@ -2971,9 +2973,46 @@ function buildCockpit() {
 }
 const SONGS = ['-CJ3_0vyzNs', 'GgmFC8y8q3k', 'M8vDwlHigJA', 'C9OmyNRyz4E'];
 let songAt = -1;
+/* the player's own audio files play inside the game (also without internet); otherwise the YouTube list */
+let mySongs = [];
+const player = new Audio();
+player.onended = () => playSong(songAt + 1);
+player.onerror = () => { if (songAt >= 0) toast('Ye file nahi chal payi, agla gaana lagao'); };
+function songStore(mode, act) {
+  return new Promise(done => {
+    try {
+      const open = indexedDB.open('pg_songs', 1);
+      open.onupgradeneeded = () => open.result.createObjectStore('s', { autoIncrement: true });
+      open.onerror = () => done([]);
+      open.onsuccess = () => {
+        const t = open.result.transaction('s', mode), req = act(t.objectStore('s'));
+        t.oncomplete = () => { open.result.close(); done(req && req.result); };
+        t.onerror = t.onabort = () => { open.result.close(); done([]); };
+      };
+    } catch (e) { done([]); }
+  });
+}
+function showSongBox() {
+  $('songBox').style.display = 'block';
+  $('songFrame').style.display = mySongs.length ? 'none' : 'block';
+  $('songClear').style.display = mySongs.length ? 'block' : 'none';
+}
 function playSong(i) {
-  if (!navigator.onLine) return toast('🎵 Gaane ke liye internet chahiye');
-  songAt = (i + SONGS.length) % SONGS.length;
+  const total = mySongs.length || SONGS.length;
+  songAt = (i + total) % total;
+  showSongBox();
+  if (player.src.startsWith('blob:')) URL.revokeObjectURL(player.src);
+  player.pause();
+  if (mySongs.length) {
+    $('songFrame').replaceChildren();
+    const song = mySongs[songAt];
+    player.src = URL.createObjectURL(song);
+    player.play().catch(() => toast('▶ Gaane ke liye ⏭ dabao'));
+    $('songName').textContent = '♪ ' + String(song.name || 'Gaana').replace(/\.[a-z0-9]+$/i, '');
+    return;
+  }
+  player.removeAttribute('src');
+  if (!navigator.onLine) { $('songName').textContent = 'YouTube ke liye internet chahiye. Ya phone se gaane jodo.'; return; }
   const rest = SONGS.slice(songAt + 1).concat(SONGS.slice(0, songAt + 1));
   const frame = document.createElement('iframe');
   frame.width = frame.height = 200;
@@ -2982,14 +3021,30 @@ function playSong(i) {
   frame.referrerPolicy = 'strict-origin-when-cross-origin';
   frame.src = 'https://www.youtube.com/embed/' + SONGS[songAt] + '?autoplay=1&playsinline=1&loop=1&playlist=' + rest.join(',');
   $('songFrame').replaceChildren(frame);
-  $('songLink').href = 'https://youtu.be/' + SONGS[songAt];
-  $('songBox').style.display = 'block';
+  $('songName').textContent = 'YouTube gaana ' + (songAt + 1);
 }
 function stopSongs() {
   songAt = -1;
+  player.pause();
   $('songFrame').replaceChildren();
   $('songBox').style.display = 'none';
 }
+$('songFiles').onchange = async e => {
+  const files = [...e.target.files];
+  e.target.value = '';
+  if (!files.length) return;
+  mySongs = mySongs.concat(files);
+  playSong(mySongs.length - files.length);
+  toast('🎵 ' + files.length + ' gaane jud gaye');
+  await songStore('readwrite', box => { files.forEach(f => box.add(f)); });
+};
+$('songClear').onclick = async () => {
+  stopSongs();
+  mySongs = [];
+  await songStore('readwrite', box => box.clear());
+  toast('Gaane hata diye');
+};
+songStore('readonly', box => box.getAll()).then(list => { if (Array.isArray(list) && !mySongs.length) mySongs = list; });
 function drawDash(u) {
   if (!u.cluster || performance.now() - u.drawn < 100) return;
   u.drawn = performance.now();
