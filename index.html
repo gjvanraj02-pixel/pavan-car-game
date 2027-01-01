@@ -125,7 +125,7 @@ nav { display: none; }
   <button class="play-btn" id="friendsBtn">👥 DOSTO KE SATH</button>
   <button class="play-btn" id="installBtn">📲 INSTALL</button>
   <p id="installHelp" style="display:none;font-size:12px;margin-top:8px;line-height:1.5">Chrome me ⋮ menu kholo, phir <b>Add to Home screen</b> ya <b>Install app</b> dabao.</p>
-  <div class="ver">v23</div>
+  <div class="ver">v24</div>
 </main>
 
 <div id="friendsModal" style="display:none;position:fixed;inset:0;z-index:999;background:rgba(9,13,22,.95);color:#fff;text-align:center;padding:24px 16px;overflow-y:auto">
@@ -3041,7 +3041,8 @@ $('songFiles').onchange = async e => {
   e.target.value = '';
   if (!files.length) return;
   mySongs = mySongs.concat(files);
-  playSong(mySongs.length - files.length);
+  playSong(mySongs.length - files.length, true);
+  $('songBox').style.display = 'none';
   toast('🎵 ' + files.length + ' gaane jud gaye');
   await songStore('readwrite', box => { files.forEach(f => box.add(f)); });
 };
@@ -3071,7 +3072,11 @@ function drawDash(u) {
   g = u.media.ctx;
   g.fillStyle = '#0b1220'; g.fillRect(0, 0, 400, 230);
   g.textAlign = 'center'; g.fillStyle = '#38bdf8'; g.font = 'bold 30px sans-serif'; g.fillText('PAVAN AUDIO', 200, 45);
-  g.fillStyle = '#fff'; g.font = 'bold 42px sans-serif'; g.fillText(songAt < 0 ? '♪ Gaana band' : '♪ Gaana ' + (songAt + 1), 200, 122);
+  const own = songAt >= 0 && mySongs[songAt];
+  const title = songAt < 0 ? '♪ Gaana band' : own ? '♪ ' + String(own.name || 'Gaana').replace(/\.[a-z0-9]+$/i, '') : '♪ Gaana ' + (songAt + 1);
+  g.fillStyle = '#fff'; g.font = 'bold 34px sans-serif';
+  const slide = g.measureText(title).width > 380 ? Math.floor(u.drawn / 400) % title.length : 0;        // long names scroll
+  g.fillText(slide ? (title.slice(slide) + '   ' + title).slice(0, 20) : title.length > 20 && g.measureText(title).width > 380 ? title.slice(0, 20) : title, 200, 112);
   if (songAt >= 0) for (let i = 0; i < 16; i++) { const h = 12 + 34 * Math.abs(Math.sin(u.drawn / 160 + i * 1.7)); g.fillStyle = '#22c55e'; g.fillRect(30 + i * 22, 200 - h, 14, h); }
   u.media.tex.needsUpdate = true;
 }
@@ -3823,7 +3828,7 @@ $('gearModeBtn').addEventListener('pointerdown', e => {
 });
 $('raceBtn').addEventListener('pointerdown', e => { e.stopPropagation(); startRace(); });
 $('songBtn').onclick = () => {
-  if (songAt < 0) playSong(0);
+  if (songAt < 0) { playSong(0); if (mySongs.length) toast('🎵 Gaana car ki screen par · controls ke liye dobara dabao'); $('songBox').style.display = mySongs.length ? 'none' : 'block'; }
   else if ($('songBox').style.display === 'none') showSongBox();
   else if (mySongs.length) $('songBox').style.display = 'none';
   else stopSongs();
