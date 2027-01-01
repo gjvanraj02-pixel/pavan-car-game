@@ -125,7 +125,7 @@ nav { display: none; }
   <button class="play-btn" id="friendsBtn">👥 DOSTO KE SATH</button>
   <button class="play-btn" id="installBtn">📲 INSTALL</button>
   <p id="installHelp" style="display:none;font-size:12px;margin-top:8px;line-height:1.5">Chrome me ⋮ menu kholo, phir <b>Add to Home screen</b> ya <b>Install app</b> dabao.</p>
-  <div class="ver">v17</div>
+  <div class="ver">v18</div>
 </main>
 
 <div id="friendsModal" style="display:none;position:fixed;inset:0;z-index:999;background:rgba(9,13,22,.95);color:#fff;text-align:center;padding:24px 16px;overflow-y:auto">
@@ -1690,39 +1690,111 @@ function crash(speed, b) {
   const dx = clamp(P.x, b.x - b.hx, b.x + b.hx) - P.x, dz = clamp(P.z, b.z - b.hz, b.z + b.hz) - P.z, s = Math.sin(P.h), c = Math.cos(P.h);
   const at = [+clamp(dx * c - dz * s, -car.halfW, car.halfW).toFixed(2), +clamp(dx * s + dz * c, car.tail, car.nose).toFixed(2)];
   save.dents[i] = (save.dents[i] || []).concat([at]).slice(-10);
+  car.justHit = true;
   showDamage(); crashSound(speed); store();
   breakParts(speed, at);
   knockOver(speed, b);
   toast(damageOf(i) >= 100 ? '💥 Car kharab! Garage jao 🔧' : '💥 Damage +' + hurt + '%');
 }
+/* which parts have broken off, from where the hits landed and how bad the damage is */
+function brokenParts() {
+  const dents = (save.dents || {})[save.car] || [], hurt = damageOf(save.car), out = {};
+  if (!dents.length || hurt < 6) return out;
+  for (const [x, z] of dents) {
+    if (z > car.nose - 1.2) { out.front = true; if (hurt >= 25) out.bonnet = true; }
+    else if (z < car.tail + 1.2) out.rear = true;
+    else out[x > 0 ? 'left' : 'right'] = true;
+  }
+  return out;
+}
+/* is this triangle (given by its middle) part of the broken piece? */
+const PART_AREA = {
+  front: (x, y, z) => z > car.nose - .5 && y < 1,
+  rear: (x, y, z) => z < car.tail + .45 && y < 1,
+  left: (x, y, z) => x > car.halfW - .17 && y > .85 && y < 1.55 && z > 0,      // door mirror
+  right: (x, y, z) => x < -car.halfW + .17 && y > .85 && y < 1.55 && z > 0
+};
+const BONNET = (x, y, z) => z > car.nose - 1.45 && z <= car.nose - .25 && y > .8 && y < 1.4 && Math.abs(x) < car.halfW - .15;
 function showDamage() {
   if (!car || car.custom) return;
-  const dents = (save.dents || {})[save.car] || [], key = car.carIndex + JSON.stringify(dents);
+  const dents = (save.dents || {})[save.car] || [], broken = brokenParts();
+  const key = car.carIndex + JSON.stringify(dents) + Object.keys(broken).join();
   if (car.paint) { car.paint.roughness = .3 + damageOf(save.car) * .005; car.paint.clearcoat = 1 - damageOf(save.car) * .009; }
   if (car.dentKey === key) return;
   car.dentKey = key;
+  const before = car.brokenWas || {}, justBroke = car.justHit ? Object.keys(broken).filter(k => !before[k] && PART_AREA[k]) : [];
+  car.brokenWas = broken; car.justHit = false;
   for (const piece of car.chassis.children) {
     if (!piece.isMesh) continue;
     const clean = piece.userData.clean || (piece.userData.clean = piece.geometry);
     if (piece.geometry !== clean) piece.geometry.dispose();
     piece.geometry = clean;
     if (!dents.length) continue;
-    const g = clean.clone(), p = g.attributes.position, a = p.array;
-    for (let n = 0; n < a.length; n += 3) for (const [hx, hz] of dents) {
+    const g = clean.index ? clean.toNonIndexed() : clean.clone(), p = g.attributes.position, a = p.array;
+    const torn = {};
+    for (let n = 0; n + 8 < a.length; n += 9) {
+      const x = (a[n] + a[n + 3] + a[n + 6]) / 3, y = (a[n + 1] + a[n + 4] + a[n + 7]) / 3, z = (a[n + 2] + a[n + 5] + a[n + 8]) / 3;
+      const lost = Object.keys(broken).find(k => PART_AREA[k] && PART_AREA[k](x, y, z));
+      if (lost) {                                            // cut it out of the car
+        if (justBroke.includes(lost)) (torn[lost] = torn[lost] || []).push(n);
+        a.copyWithin(n + 3, n, n + 3); a.copyWithin(n + 6, n, n + 3);
+      } else if (broken.bonnet && BONNET(x, y, z)) {          // bonnet springs up
+        const hinge = car.nose - 1.45, cos = Math.cos(.5), sin = Math.sin(.5);
+        for (let v = n; v < n + 9; v += 3) {
+          const dy = a[v + 1] - .95, dz = a[v + 2] - hinge;
+          a[v + 1] = .95 + dy * cos + dz * sin; a[v + 2] = hinge + dz * cos - dy * sin;
+        }
+      }
+    }
+    for (const list of Object.values(torn)) throwPart(piece, clean, list);
+    for (let n = 0; n < a.length; n += 3) for (const [hx, hz] of dents) {    // crumpled, jagged metal
       const d = Math.hypot(a[n] - hx, a[n + 2] - hz);
-      if (d > 1.2 || a[n + 1] > 1.9) continue;
-      const f = (1 - d / 1.2) ** 2, len = Math.hypot(a[n], a[n + 2]) || 1, rough = Math.sin(a[n] * 17 + a[n + 1] * 23 + a[n + 2] * 19);
-      a[n] -= a[n] / len * f * .06; a[n + 2] -= a[n + 2] / len * f * .06;
-      a[n + 1] += rough * f * .03;
+      if (d > 1.1 || a[n + 1] > 1.9) continue;
+      const f = (1 - d / 1.1) ** 2, len = Math.hypot(a[n], a[n + 2]) || 1, rough = Math.sin(a[n] * 31 + a[n + 1] * 37 + a[n + 2] * 29);
+      a[n] -= a[n] / len * f * (.07 + rough * .07); a[n + 2] -= a[n + 2] / len * f * (.07 + rough * .07);
+      a[n + 1] += rough * f * .1;
     }
     p.needsUpdate = true;
+    g.computeVertexNormals();
     g.computeBoundingSphere();
     piece.geometry = g;
   }
+  showInside(broken);
+}
+/* dark radiator and wiring behind a lost bumper, so the gap looks broken */
+function showInside(broken) {
+  if (car.inside) car.chassis.remove(car.inside);
+  const g = car.inside = new THREE.Group(), dark = std(0x0b0c0f, .4, .6), metal = std(0x6b7280, .8, .4);
+  car.chassis.add(g);
+  for (const [lost, z] of [['front', car.nose - .55], ['rear', car.tail + .5]]) {
+    if (!broken[lost]) continue;
+    part(new THREE.BoxGeometry(car.halfW * 1.5, .42, .08), dark, 0, .62, z, g);
+    for (const y of [.5, .74]) part(new THREE.BoxGeometry(car.halfW * 1.7, .06, .1), metal, 0, y, z + Math.sign(z) * .06, g);
+  }
+}
+/* the triangles that were cut away fly off as one real piece of the car */
+function throwPart(piece, clean, starts) {
+  const src = clean.index ? clean.toNonIndexed() : clean, g = new THREE.BufferGeometry();
+  for (const name of Object.keys(src.attributes)) {
+    const from = src.attributes[name], size = from.itemSize, data = new Float32Array(starts.length * 3 * size);
+    starts.forEach((n, i) => { for (let v = 0; v < 3; v++) for (let k = 0; k < size; k++) data[(i * 3 + v) * size + k] = from.array[(n / 3 + v) * size + k]; });
+    g.setAttribute(name, new THREE.BufferAttribute(data, size, from.normalized));
+  }
+  g.computeBoundingBox();
+  const mid = g.boundingBox.getCenter(new THREE.Vector3());
+  g.translate(-mid.x, -mid.y, -mid.z);
+  const mesh = new THREE.Mesh(g, piece.material);
+  car.updateMatrixWorld(true);
+  mesh.position.copy(car.chassis.localToWorld(mid.clone()));
+  car.chassis.getWorldQuaternion(mesh.quaternion);
+  scene.add(mesh);
+  const dir = Math.sign(mid.z || 1), side = (Math.random() - .5) * 5, go = Math.abs(P.v) * .3 + 3;
+  loose.push({ mesh, vx: Math.sin(P.h) * dir * go + Math.cos(P.h) * side, vz: Math.cos(P.h) * dir * go - Math.sin(P.h) * side,
+    vy: 3 + Math.random() * 3, spin: (Math.random() - .5) * 8, life: 25 });
 }
 
 /* ---------- breaking: glass and body pieces fly off, thin poles and trees get knocked over ---------- */
-const shards = [], falling = [];
+const shards = [], falling = [], loose = [];
 let shardSets = null, shardBox, nextShard = 0;
 function initShards() {
   const set = (geo, mat) => { const m = new THREE.InstancedMesh(geo, mat, 50); m.frustumCulled = false; scene.add(m); return m; };
@@ -1765,6 +1837,15 @@ function knockOver(speed, b) {
   P.v *= .7;
 }
 function updateBreaking(dt) {
+  for (let i = loose.length - 1; i >= 0; i--) {                 // bumpers and mirrors lying on the road
+    const p = loose[i], at = p.mesh.position, floor = groundY(at.x, at.z) + .22;
+    p.life -= dt;
+    if (at.y > floor || p.vy > 0) {
+      p.vy -= 18 * dt; at.x += p.vx * dt; at.y = Math.max(floor, at.y + p.vy * dt); at.z += p.vz * dt;
+      p.mesh.rotation.x += p.spin * dt; p.mesh.rotation.z += p.spin * .6 * dt;
+    } else p.vy = 0;
+    if (p.life <= 0) { scene.remove(p.mesh); p.mesh.geometry.dispose(); loose.splice(i, 1); }
+  }
   if (shardSets && shards.some(p => p.life > 0)) {
     shards.forEach((p, i) => {
       if (p.life <= 0) return;
@@ -1882,6 +1963,7 @@ function smoke(dt) {
   tyreMarks();
   updateClods(dt);
   updateBreaking(dt);
+  if (damageOf(save.car) > 45 && mode === 'drive' && Math.random() < dt * 9) puff((Math.random() - .5) * .6, 1.15, car.nose - .8, 0x2b2b2b, .6);   // engine smoke
   puffClock -= dt;
   if (puffClock <= 0 && mode === 'drive') {
     puffClock = .045;
