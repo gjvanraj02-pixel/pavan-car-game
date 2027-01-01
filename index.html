@@ -125,7 +125,7 @@ nav { display: none; }
   <button class="play-btn" id="friendsBtn">👥 DOSTO KE SATH</button>
   <button class="play-btn" id="installBtn">📲 INSTALL</button>
   <p id="installHelp" style="display:none;font-size:12px;margin-top:8px;line-height:1.5">Chrome me ⋮ menu kholo, phir <b>Add to Home screen</b> ya <b>Install app</b> dabao.</p>
-  <div class="ver">v20</div>
+  <div class="ver">v21</div>
 </main>
 
 <div id="friendsModal" style="display:none;position:fixed;inset:0;z-index:999;background:rgba(9,13,22,.95);color:#fff;text-align:center;padding:24px 16px;overflow-y:auto">
@@ -145,9 +145,11 @@ nav { display: none; }
 
 <section id="gameSection">
   <div id="songBox" style="display:none;position:absolute;left:50%;top:6px;transform:translateX(-50%);z-index:240;background:#000;border:1px solid #38bdf8;border-radius:10px;padding:4px;width:210px">
+    <button class="icon-btn" id="songHide" style="display:none;width:100%;margin-bottom:4px">✖ Chhupao (gaana chalta rahega)</button>
     <div id="songFrame" style="width:200px;height:200px"></div>
     <div style="display:flex;gap:4px;margin-top:4px">
       <button class="icon-btn" id="songPrev" style="flex:1">⏮</button>
+      <button class="icon-btn" id="songPlay" style="flex:1;display:none">⏯</button>
       <button class="icon-btn" id="songNext" style="flex:1">⏭</button>
       <button class="icon-btn" id="songStop" style="flex:1">⏹</button>
     </div>
@@ -2976,7 +2978,7 @@ let songAt = -1;
 /* the player's own audio files play inside the game (also without internet); otherwise the YouTube list */
 let mySongs = [];
 const player = new Audio();
-player.onended = () => playSong(songAt + 1);
+player.onended = () => playSong(songAt + 1, $('songBox').style.display === 'none');
 player.onerror = () => { if (songAt >= 0) toast('Ye file nahi chal payi, agla gaana lagao'); };
 function songStore(mode, act) {
   return new Promise(done => {
@@ -2996,11 +2998,14 @@ function showSongBox() {
   $('songBox').style.display = 'block';
   $('songFrame').style.display = mySongs.length ? 'none' : 'block';
   $('songClear').style.display = mySongs.length ? 'block' : 'none';
+  // only your own files can be hidden: YouTube's player has to stay on screen while it plays
+  $('songHide').style.display = mySongs.length ? 'block' : 'none';
+  $('songPlay').style.display = mySongs.length ? 'block' : 'none';
 }
-function playSong(i) {
+function playSong(i, keepHidden) {
   const total = mySongs.length || SONGS.length;
   songAt = (i + total) % total;
-  showSongBox();
+  if (!keepHidden) showSongBox();
   if (player.src.startsWith('blob:')) URL.revokeObjectURL(player.src);
   player.pause();
   if (mySongs.length) {
@@ -3815,7 +3820,18 @@ $('gearModeBtn').addEventListener('pointerdown', e => {
   store(); hud(); toast(driveMode().name + ' mode');
 });
 $('raceBtn').addEventListener('pointerdown', e => { e.stopPropagation(); startRace(); });
-$('songBtn').onclick = () => songAt < 0 ? playSong(0) : stopSongs();
+$('songBtn').onclick = () => {
+  if (songAt < 0) playSong(0);
+  else if ($('songBox').style.display === 'none') showSongBox();
+  else if (mySongs.length) $('songBox').style.display = 'none';
+  else stopSongs();
+};
+$('songHide').onclick = () => $('songBox').style.display = 'none';
+$('songPlay').onclick = () => {
+  if (songAt < 0 || !player.src) playSong(Math.max(0, songAt));
+  else if (player.paused) player.play().catch(() => toast('Ye file nahi chal rahi'));
+  else player.pause();
+};
 $('songNext').onclick = () => playSong(songAt + 1);
 $('songPrev').onclick = () => playSong(songAt - 1);
 $('songStop').onclick = () => stopSongs();
