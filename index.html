@@ -125,7 +125,7 @@ nav { display: none; }
   <button class="play-btn" id="friendsBtn">👥 DOSTO KE SATH</button>
   <button class="play-btn" id="installBtn">📲 INSTALL</button>
   <p id="installHelp" style="display:none;font-size:12px;margin-top:8px;line-height:1.5">Chrome me ⋮ menu kholo, phir <b>Add to Home screen</b> ya <b>Install app</b> dabao.</p>
-  <div class="ver">v24</div>
+  <div class="ver">v25</div>
 </main>
 
 <div id="friendsModal" style="display:none;position:fixed;inset:0;z-index:999;background:rgba(9,13,22,.95);color:#fff;text-align:center;padding:24px 16px;overflow-y:auto">
@@ -1760,6 +1760,8 @@ function showDamage() {
       a[n + 1] += rough * f * .1;
     }
     p.needsUpdate = true;
+    // the models store normals as tiny whole numbers; new ones need decimals, or the car turns black
+    g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(a.length), 3));
     g.computeVertexNormals();
     g.computeBoundingSphere();
     piece.geometry = g;
