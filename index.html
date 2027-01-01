@@ -125,7 +125,7 @@ nav { display: none; }
   <button class="play-btn" id="friendsBtn">👥 DOSTO KE SATH</button>
   <button class="play-btn" id="installBtn">📲 INSTALL</button>
   <p id="installHelp" style="display:none;font-size:12px;margin-top:8px;line-height:1.5">Chrome me ⋮ menu kholo, phir <b>Add to Home screen</b> ya <b>Install app</b> dabao.</p>
-  <div class="ver">v16</div>
+  <div class="ver">v17</div>
 </main>
 
 <div id="friendsModal" style="display:none;position:fixed;inset:0;z-index:999;background:rgba(9,13,22,.95);color:#fff;text-align:center;padding:24px 16px;overflow-y:auto">
@@ -144,6 +144,14 @@ nav { display: none; }
 </div>
 
 <section id="gameSection">
+  <div id="songBox" style="display:none;position:absolute;left:50%;top:6px;transform:translateX(-50%);z-index:240;background:#000;border:1px solid #38bdf8;border-radius:10px;padding:4px;width:210px">
+    <div id="songFrame" style="width:200px;height:200px"></div>
+    <div style="display:flex;gap:4px;margin-top:4px">
+      <button class="icon-btn" id="songPrev" style="flex:1">⏮</button>
+      <button class="icon-btn" id="songNext" style="flex:1">⏭</button>
+      <button class="icon-btn" id="songStop" style="flex:1">⏹</button>
+    </div>
+  </div>
   <div id="threeContainer"></div>
   <div class="top-left-hud">
     <div class="cash-pill" id="cashText">₹0</div>
@@ -172,6 +180,7 @@ nav { display: none; }
       <button class="icon-btn" id="modeBtn">🚶 Exit Car</button>
       <button class="icon-btn" id="mapBtn">🗺️ Map</button>
       <button class="icon-btn" id="soundBtn">🔊 Sound</button>
+      <button class="icon-btn" id="songBtn">🎵 Gaane</button>
       <button class="icon-btn" id="lightBtn">💡 Light Auto</button>
       <button class="icon-btn" id="cityBtn">🌆 Metro City</button>
       <button class="icon-btn" id="camBtn">🎥 Camera</button>
@@ -1128,7 +1137,7 @@ function gearbox(dt, c, gas) {
   P.rpm = (P.rpm || IDLE) + (target - (P.rpm || IDLE)) * Math.min(1, dt * (m.response + 6));
   if (P.shift) return 0;                                                // no power while changing gear
   const torque = .7 + .3 * Math.min(1, P.rpm / 4500), drag = 1 - .6 * Math.pow(v / c.top, 2);
-  return c.acc * .28 * m.power * GEAR_PULL[P.gear - 1] * torque * drag * P.throttle;
+  return c.acc * .4 * m.power * GEAR_PULL[P.gear - 1] * torque * drag * P.throttle;
 }
 function drive(dt) {
   const c = CARS[save.car];
@@ -1682,6 +1691,8 @@ function crash(speed, b) {
   const at = [+clamp(dx * c - dz * s, -car.halfW, car.halfW).toFixed(2), +clamp(dx * s + dz * c, car.tail, car.nose).toFixed(2)];
   save.dents[i] = (save.dents[i] || []).concat([at]).slice(-10);
   showDamage(); crashSound(speed); store();
+  breakParts(speed, at);
+  knockOver(speed, b);
   toast(damageOf(i) >= 100 ? '💥 Car kharab! Garage jao 🔧' : '💥 Damage +' + hurt + '%');
 }
 function showDamage() {
@@ -1701,12 +1712,82 @@ function showDamage() {
       const d = Math.hypot(a[n] - hx, a[n + 2] - hz);
       if (d > 1.2 || a[n + 1] > 1.9) continue;
       const f = (1 - d / 1.2) ** 2, len = Math.hypot(a[n], a[n + 2]) || 1, rough = Math.sin(a[n] * 17 + a[n + 1] * 23 + a[n + 2] * 19);
-      a[n] -= a[n] / len * f * .3; a[n + 2] -= a[n + 2] / len * f * .3;
-      a[n + 1] += rough * f * .12;
+      a[n] -= a[n] / len * f * .06; a[n + 2] -= a[n + 2] / len * f * .06;
+      a[n + 1] += rough * f * .03;
     }
     p.needsUpdate = true;
     g.computeBoundingSphere();
     piece.geometry = g;
+  }
+}
+
+/* ---------- breaking: glass and body pieces fly off, thin poles and trees get knocked over ---------- */
+const shards = [], falling = [];
+let shardSets = null, shardBox, nextShard = 0;
+function initShards() {
+  const set = (geo, mat) => { const m = new THREE.InstancedMesh(geo, mat, 50); m.frustumCulled = false; scene.add(m); return m; };
+  shardSets = [
+    set(new THREE.TetrahedronGeometry(.11), new THREE.MeshStandardMaterial({ color: 0xbfe9ff, metalness: .8, roughness: .1 })),   // glass
+    set(new THREE.BoxGeometry(.5, .04, .3), std(0xffffff, .5, .3)),                                                               // painted panels
+    set(new THREE.BoxGeometry(.7, .09, .12), std(0x17181c, .2, .7))                                                               // bumper plastic
+  ];
+  shardBox = new THREE.Object3D();
+  shardBox.scale.setScalar(0); shardBox.updateMatrix();
+  for (let i = 0; i < 150; i++) { shardSets[i % 3].setMatrixAt(Math.floor(i / 3), shardBox.matrix); shards.push({ life: 0 }); }
+}
+function breakParts(speed, at) {
+  if (!shardSets) return;
+  const s = Math.sin(P.h), c = Math.cos(P.h), x = P.x + c * at[0] + s * at[1], z = P.z - s * at[0] + c * at[1];
+  shardSets[1].material.color.copy(car.paint ? car.paint.color : shardSets[1].material.color);
+  for (let n = Math.min(45, Math.round(speed * 1.5)); n > 0; n--) {
+    const p = shards[nextShard = (nextShard + 1) % shards.length];
+    const out = 2 + Math.random() * 5, a = Math.atan2(x - P.x, z - P.z) + (Math.random() - .5) * 2.4;
+    Object.assign(p, { x, z, y: groundY(x, z) + .5 + Math.random() * .6, vx: Math.sin(a) * out, vz: Math.cos(a) * out, vy: 2 + Math.random() * 5, spin: Math.random() * 12, life: 12 });
+  }
+}
+/* tips over every tall piece of scenery standing at the spot that was hit */
+function knockOver(speed, b) {
+  if (speed < 9 || !(b.hx <= .4 && b.hz <= .4) || !buildings.includes(b)) return;
+  const items = [], m = new THREE.Matrix4(), at = new THREE.Vector3();
+  scene.traverse(o => {
+    if (!o.isInstancedMesh) return;
+    o.geometry.computeBoundingBox();
+    if (o.geometry.boundingBox.max.y - o.geometry.boundingBox.min.y < .6) return;        // not road paint or light pools
+    for (let i = 0; i < o.count; i++) {
+      o.getMatrixAt(i, m); at.setFromMatrixPosition(m);
+      if (Math.hypot(at.x - b.x, at.z - b.z) < 1) items.push({ mesh: o, i, from: m.clone() });
+    }
+  });
+  if (!items.length) return;
+  buildings.splice(buildings.indexOf(b), 1);
+  const away = Math.atan2(b.x - P.x, b.z - P.z);
+  falling.push({ items, x: b.x, y: groundY(b.x, b.z), z: b.z, axis: new THREE.Vector3(Math.cos(away), 0, -Math.sin(away)), angle: 0, speed: 1 });
+  P.v *= .7;
+}
+function updateBreaking(dt) {
+  if (shardSets && shards.some(p => p.life > 0)) {
+    shards.forEach((p, i) => {
+      if (p.life <= 0) return;
+      p.life -= dt;
+      const floor = groundY(p.x, p.z) + .08;
+      if (p.y > floor || p.vy > 0) { p.vy -= 18 * dt; p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt; }
+      const flat = p.y <= floor && p.vy <= 0;
+      if (flat) p.y = floor;
+      shardBox.position.set(p.x, p.y, p.z);
+      shardBox.rotation.set(flat ? 0 : p.spin * p.life, i, flat ? 0 : p.spin * p.life * .7);
+      shardBox.scale.setScalar(p.life > 0 ? 1 : 0);
+      shardBox.updateMatrix();
+      shardSets[i % 3].setMatrixAt(Math.floor(i / 3), shardBox.matrix);
+    });
+    for (const set of shardSets) set.instanceMatrix.needsUpdate = true;
+  }
+  for (const f of falling) {
+    if (f.angle >= 1.5) continue;
+    f.speed += dt * 5;
+    f.angle = Math.min(1.5, f.angle + f.speed * dt);
+    const turn = new THREE.Matrix4().makeRotationAxis(f.axis, f.angle);
+    const move = new THREE.Matrix4().makeTranslation(f.x, f.y, f.z).multiply(turn).multiply(new THREE.Matrix4().makeTranslation(-f.x, -f.y, -f.z));
+    for (const it of f.items) { it.mesh.setMatrixAt(it.i, move.clone().multiply(it.from)); it.mesh.instanceMatrix.needsUpdate = true; }
   }
 }
 
@@ -1752,6 +1833,7 @@ function updateClods(dt) {
 }
 function initSmoke() {
   initClods();
+  initShards();
   const map = canvasTex(64, (g, s) => {
     const r = g.createRadialGradient(s / 2, s / 2, 0, s / 2, s / 2, s / 2);
     r.addColorStop(0, 'rgba(255,255,255,.9)'); r.addColorStop(1, 'rgba(255,255,255,0)');
@@ -1799,6 +1881,7 @@ function tyreMarks() {
 function smoke(dt) {
   tyreMarks();
   updateClods(dt);
+  updateBreaking(dt);
   puffClock -= dt;
   if (puffClock <= 0 && mode === 'drive') {
     puffClock = .045;
@@ -2617,7 +2700,7 @@ $('closeFood').onclick = () => { $('foodModal').style.display = 'none'; $('foodI
 
 /* ---------- day, night and lights ---------- */
 const HALF = 360;                 // 6 minutes of day, then 6 minutes of night
-let dayClock = 20, lightMode = 0, hemi, headPool, lampMat;
+let dayClock = 20, lightMode = 0, hemi, headPool, headSpot, lampMat;
 const windows = [], glows = [];
 function glowTexture(draw) {
   return canvasTex(128, (g, s) => { g.fillStyle = '#000'; g.fillRect(0, 0, s, s); draw(g, s); });
@@ -2644,8 +2727,12 @@ function addHeadlightPool() {
       g.fillStyle = gr; g.fillRect(s / 2 - half, y, half * 2, 1.5);
     }
   }));
+  beam.mat.polygonOffset = true; beam.mat.polygonOffsetFactor = beam.mat.polygonOffsetUnits = -4;
   headPool = new THREE.Mesh(beam.geo, beam.mat);
+  headPool.renderOrder = 2;
   car.add(headPool);
+  headSpot = new THREE.SpotLight(0xfff0cc, 0, 70, .6, .55, 1);        // a real lamp: lights whatever is in front
+  car.add(headSpot, headSpot.target);
 }
 const DAY = { sky: 0x8ec5ee, hemi: 0xffffff, ground: 0x8a7f70, sun: 0xfff1dc };
 const NIGHT = { sky: 0x070b1c, hemi: 0x6f86d6, ground: 0x1c1a24, sun: 0x8fa6e0 };
@@ -2664,9 +2751,11 @@ function updateSky(dt) {
   lampMat.opacity = .75 * n;
   const on = lightMode === 1 || (lightMode === 0 && n > .5);
   headPool.visible = on && mode !== undefined;
-  headPool.material.opacity = .25 + .55 * n;
-  headPool.position.set(0, .16, car.nose + 9.6);
-  if ((P.y || 0) > .3) headPool.visible = false;
+  headPool.material.opacity = .45 + .5 * n;
+  headPool.position.set(0, .3, car.nose + 9.6);
+  headSpot.intensity = on ? .8 + 2.4 * n : 0;
+  headSpot.position.set(0, 1.5, car.nose - .2);
+  headSpot.target.position.set(0, -.4, car.nose + 15);
   for (const b of beams) {
     const own = b.userData.beam;
     b.visible = highGfx && (own ? on : n > .15);
@@ -2725,8 +2814,7 @@ function buildCockpit() {
   boxAt(w * 2, .05, .5, soft, 0, dashY + .05, dashZ + .03);
   boxAt(.5, .2, .06, trim, seat, dashY + .06, dashZ - .2);                          // meter hood
   boxAt(.42, .15, .07, dark, seat, dashY + .06, dashZ - .22);
-  const screen = boxAt(.42, .24, .04, new THREE.MeshBasicMaterial({ color: 0x0ea5e9 }), .14, dashY - .02, dashZ - .23);
-  screen.rotation.x = -.15;
+  const screen = boxAt(.44, .26, .04, dark, .14, dashY - .02, dashZ - .23);
   for (const x of [-w + .12, -.16, .46, w - .12]) boxAt(.14, .08, .03, trim, x, dashY - .06, dashZ - .22);
   const bonnetZ = (dashZ + .25 + geo.nose) / 2, long = Math.max(.6, geo.nose - dashZ - .35);
   const bonnet = boxAt(w * 1.75, .05, long, paint, 0, dashY - .06, bonnetZ);
@@ -2743,6 +2831,45 @@ function buildCockpit() {
   boxAt(w * 2 - .24, .05, 1.3, soft, 0, topY + .09, -.35);
   boxAt(.3, .09, .04, dark, 0, topY - .1, topZ - .04);                               // rear-view mirror
   boxAt(.26, .06, .02, trim, 0, topY - .1, topZ - .065);
+  /* live instrument cluster and music screen */
+  const pane = (pw, ph, cw, ch) => {
+    const cv = document.createElement('canvas'); cv.width = cw; cv.height = ch;
+    const tex = new THREE.CanvasTexture(cv);
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(pw, ph), new THREE.MeshBasicMaterial({ map: tex }));
+    m.rotation.y = Math.PI; g.add(m);
+    return { m, tex, ctx: cv.getContext('2d') };
+  };
+  const cluster = pane(.4, .15, 400, 150), media = pane(.4, .23, 400, 230);
+  cluster.m.position.set(seat, dashY + .075, dashZ - .262);
+  media.m.position.set(.14, dashY - .02, dashZ - .262);
+  /* rounded dashboard top, wood strip, ambient light and air vents */
+  const wood = std(0x5a3418, .3, .35), glow = new THREE.MeshBasicMaterial({ color: 0x22d3ee }), black = std(0x060608, .3, .5);
+  add(new THREE.CylinderGeometry(.09, .09, w * 2, 20), soft, 0, dashY - .03, dashZ - .17).rotation.z = Math.PI / 2;
+  boxAt(w * 2 - .04, .045, .02, wood, 0, dashY - .11, dashZ - .225);
+  boxAt(w * 2 - .04, .008, .012, glow, 0, dashY - .14, dashZ - .23);
+  for (const x of [-w + .14, -.17, .45, w - .14]) {
+    add(new THREE.TorusGeometry(.055, .012, 8, 24), trim, x, dashY - .055, dashZ - .25);
+    for (const y of [-.022, 0, .022]) boxAt(.09, .007, .012, black, x, dashY - .055 + y, dashZ - .245);
+  }
+  for (const x of [-w + .05, w - .05]) boxAt(.02, .01, 1.7, glow, x, dashY - .04, .1);
+  /* centre console with gear lever, knobs and cup holders */
+  boxAt(.3, .18, 1.1, dark, .14, dashY - .42, .25);
+  boxAt(.24, .02, .5, wood, .14, dashY - .32, .35);
+  add(new THREE.CylinderGeometry(.015, .02, .18, 10), trim, .14, dashY - .24, .45).rotation.x = -.25;
+  add(new THREE.SphereGeometry(.045, 16, 12), black, .14, dashY - .15, .43);
+  for (const x of [.07, .21]) add(new THREE.TorusGeometry(.045, .01, 8, 20), trim, x, dashY - .31, .15).rotation.x = Math.PI / 2;
+  for (const x of [.02, .14, .26]) add(new THREE.CylinderGeometry(.022, .022, .03, 14), trim, x, dashY - .16, dashZ - .24).rotation.x = Math.PI / 2;
+  /* leather seats */
+  const leather = std(0x6b3f24, .1, .6);
+  for (const x of [seat, -seat]) {
+    boxAt(.48, .12, .5, leather, x, eyeY - 1.02, -.15);
+    boxAt(.48, .7, .13, leather, x, eyeY - .65, -.48).rotation.x = -.12;
+    boxAt(.24, .17, .1, leather, x, eyeY - .18, -.55);
+    for (const e of [-.22, .22]) boxAt(.07, .6, .2, dark, x + e, eyeY - .68, -.45);
+  }
+  /* door handles and armrests */
+  for (const x of [-w + .06, w - .06]) { boxAt(.08, .05, .55, leather, x, dashY - .24, .1); boxAt(.03, .03, .16, trim, x, dashY - .09, .4); }
+
   /* steering wheel with the driver's hands on it */
   const column = new THREE.Group();
   column.position.set(seat, dashY - .05, dashZ - .42);
@@ -2757,8 +2884,51 @@ function buildCockpit() {
     add(new THREE.SphereGeometry(.05, 14, 10), skin, x * .19, .055, -.02, wheel);
     bar([seat + x * .2, dashY, dashZ - .46], [seat + x * .3, dashY - .28, .12], .09, shirt);
   }
-  g.userData = { wheel, eyeY, seat, key: car.carIndex + ':' + car.paint.color.getHex() };
+  g.userData = { wheel, eyeY, seat, cluster, media, drawn: 0, key: car.carIndex + ':' + car.paint.color.getHex() };
   return g;
+}
+const SONGS = ['-CJ3_0vyzNs', 'GgmFC8y8q3k', 'M8vDwlHigJA', 'C9OmyNRyz4E'];
+let songAt = -1;
+function playSong(i) {
+  if (!navigator.onLine) return toast('🎵 Gaane ke liye internet chahiye');
+  songAt = (i + SONGS.length) % SONGS.length;
+  const rest = SONGS.slice(songAt + 1).concat(SONGS.slice(0, songAt + 1));
+  const frame = document.createElement('iframe');
+  frame.width = frame.height = 200;
+  frame.style.border = '0';
+  frame.allow = 'autoplay; encrypted-media';
+  frame.referrerPolicy = 'strict-origin-when-cross-origin';
+  frame.src = 'https://www.youtube.com/embed/' + SONGS[songAt] + '?autoplay=1&playsinline=1&loop=1&playlist=' + rest.join(',');
+  $('songFrame').replaceChildren(frame);
+  $('songBox').style.display = 'block';
+}
+function stopSongs() {
+  songAt = -1;
+  $('songFrame').replaceChildren();
+  $('songBox').style.display = 'none';
+}
+function drawDash(u) {
+  if (!u.cluster || performance.now() - u.drawn < 100) return;
+  u.drawn = performance.now();
+  let g = u.cluster.ctx;
+  g.fillStyle = '#05070c'; g.fillRect(0, 0, 400, 150);
+  const dial = (x, value, label, color) => {
+    g.lineWidth = 9; g.strokeStyle = '#1f2937'; g.beginPath(); g.arc(x, 82, 56, Math.PI * .75, Math.PI * 2.25); g.stroke();
+    g.strokeStyle = color; g.beginPath(); g.arc(x, 82, 56, Math.PI * .75, Math.PI * (.75 + 1.5 * clamp(value, .005, 1))); g.stroke();
+    g.fillStyle = '#fff'; g.textAlign = 'center'; g.font = 'bold 30px sans-serif'; g.fillText(label, x, 92);
+  };
+  const kmh = Math.round(Math.abs(P.v) * 3.6);
+  dial(72, kmh / (CARS[save.car].top * 3.6), kmh, '#22d3ee');
+  dial(328, (P.rpm || IDLE) / REDLINE, ((P.rpm || IDLE) / 1000).toFixed(1), (P.rpm || 0) > 5500 ? '#ef4444' : '#f59e0b');
+  g.fillStyle = '#facc15'; g.font = 'bold 46px sans-serif'; g.fillText(P.v < -.5 ? 'R' : P.v < .5 ? 'N' : 'D' + (P.gear || 1), 200, 80);
+  g.fillStyle = '#9ca3af'; g.font = '18px sans-serif'; g.fillText(driveMode().name, 200, 118);
+  u.cluster.tex.needsUpdate = true;
+  g = u.media.ctx;
+  g.fillStyle = '#0b1220'; g.fillRect(0, 0, 400, 230);
+  g.textAlign = 'center'; g.fillStyle = '#38bdf8'; g.font = 'bold 30px sans-serif'; g.fillText('PAVAN AUDIO', 200, 45);
+  g.fillStyle = '#fff'; g.font = 'bold 42px sans-serif'; g.fillText(songAt < 0 ? '♪ Gaana band' : '♪ Gaana ' + (songAt + 1), 200, 122);
+  if (songAt >= 0) for (let i = 0; i < 16; i++) { const h = 12 + 34 * Math.abs(Math.sin(u.drawn / 160 + i * 1.7)); g.fillStyle = '#22c55e'; g.fillRect(30 + i * 22, 200 - h, 14, h); }
+  u.media.tex.needsUpdate = true;
 }
 function cockpitView(inside) {
   if (inside && car.paint && !car.custom) {
@@ -2783,6 +2953,7 @@ function updateCamera() {
   if (!inside) return;
   const u = cockpit ? cockpit.userData : { eyeY: 1.6, seat: -.45 }, s = Math.sin(P.h), c = Math.cos(P.h), ez = -.12;
   if (u.wheel) u.wheel.rotation.z = (P.turn || 0) * 1.6;
+  drawDash(u);
   const x = P.x + c * u.seat + s * ez, z = P.z - s * u.seat + c * ez, yaw = P.h + look.yaw;
   camera.position.set(x, u.eyeY + (P.y || 0), z);
   camera.lookAt(x + Math.sin(yaw) * 8, u.eyeY + (P.y || 0) - 1.15 + Math.sin(P.pitch || 0) * 8 - look.pitch * .4, z + Math.cos(yaw) * 8);
@@ -3506,6 +3677,10 @@ $('gearModeBtn').addEventListener('pointerdown', e => {
   store(); hud(); toast(driveMode().name + ' mode');
 });
 $('raceBtn').addEventListener('pointerdown', e => { e.stopPropagation(); startRace(); });
+$('songBtn').onclick = () => songAt < 0 ? playSong(0) : stopSongs();
+$('songNext').onclick = () => playSong(songAt + 1);
+$('songPrev').onclick = () => playSong(songAt - 1);
+$('songStop').onclick = () => stopSongs();
 $('hornBtn').addEventListener('pointerdown', () => { horn(); netSend({ t: 'h' }); });
 $('jumpBtn').addEventListener('pointerdown', jump);
 $('crouchBtn').addEventListener('pointerdown', toggleCrouch);
