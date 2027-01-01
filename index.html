@@ -125,7 +125,7 @@ nav { display: none; }
   <button class="play-btn" id="friendsBtn">👥 DOSTO KE SATH</button>
   <button class="play-btn" id="installBtn">📲 INSTALL</button>
   <p id="installHelp" style="display:none;font-size:12px;margin-top:8px;line-height:1.5">Chrome me ⋮ menu kholo, phir <b>Add to Home screen</b> ya <b>Install app</b> dabao.</p>
-  <div class="ver">v28</div>
+  <div class="ver">v29</div>
 </main>
 
 <div id="friendsModal" style="display:none;position:fixed;inset:0;z-index:999;background:rgba(9,13,22,.95);color:#fff;text-align:center;padding:24px 16px;overflow-y:auto">
@@ -282,7 +282,7 @@ const MODS = [
   ['neon', '🌈 Niche wali light', 7], ['lights', '💡 Roof lights', 2]
 ];
 const MOD_NAMES = {
-  rims: ['Stock', 'Silver 5-spoke', 'Black multi-spoke', 'Red ring', 'Diamond cut', 'Red mesh'], big: ['Stock', 'Big', 'Monster'],
+  rims: ['Stock', 'Silver 5-spoke', 'Chrome multi-spoke', 'Red ring', 'Diamond cut', 'Red mesh'], big: ['Stock', 'Big', 'Monster'],
   spoiler: ['Off', 'Lip', 'Sport', 'GT wing'], neon: ['Off', 'Blue', 'Pink', 'Green', 'Red', 'Orange', 'Purple']
 };
 const NEONS = [0, 0x22d3ee, 0xd946ef, 0x4ade80, 0xff2d2d, 0xff8a00, 0x8b5cf6];
@@ -917,7 +917,8 @@ const spoke = (a0, r0, w0, a1, r1, w1) => new THREE.Shape([polar(a0, r0, -w0 / 2
 const TURN = Math.PI * 2;
 function styleWheel(mesh, i, w, style) {
   if (w.addon) w.spin.remove(w.addon);
-  w.addon = null;
+  if (w.caliper) w.pivot.remove(w.caliper);
+  w.addon = w.caliper = null;
   if (!style) return;
   const g = w.addon = new THREE.Group(), side = Math.sign(w.at[0]) || 1, n = mesh.wheels.indexOf(w) + 1;
   let wide = 0;
@@ -928,7 +929,7 @@ function styleWheel(mesh, i, w, style) {
   wide = wide || .16;
   const R = w.r * .72, env = sharedCarParts().env;
   const mat = (color, metal, rough) => new THREE.MeshStandardMaterial({ color, metalness: metal, roughness: rough, envMap: env, side: THREE.DoubleSide });
-  const silver = mat(0xe8ebef, .65, .25), black = mat(0x1b1d22, .7, .16), red = mat(0xc4122f, .55, .25), dark = mat(0x050506, .2, .7), steel = mat(0x8b9098, .8, .35);
+  const silver = mat(0xeef1f5, .65, .22), gun = mat(0x9aa1ab, .7, .3), red = mat(0xd81a38, .5, .25), barrel = mat(0x5f666f, .6, .45), rotor = mat(0x9aa0a9, .75, .35), steel = mat(0x8b9098, .8, .35);
   /* the face is drawn flat (z points out of the wheel), then turned to the side of the car */
   const face = new THREE.Group();
   face.position.x = side * (wide + .005);
@@ -938,34 +939,43 @@ function styleWheel(mesh, i, w, style) {
   const plate = (shapes, m, z, deep = .02) => put(new THREE.ExtrudeGeometry(shapes, { depth: deep, bevelEnabled: false }), m, z);
   const ring = (radius, tube, m, z) => put(new THREE.TorusGeometry(R * radius, R * tube, 10, 48), m, z);
   const each = (count, make) => [...Array(count)].flatMap((_, k) => make(k / count * TURN + Math.PI / 2));
-  put(new THREE.CircleGeometry(R, 48), dark, 0);                                  // hides the old rim
+  put(new THREE.CircleGeometry(R, 48), barrel, 0);                                // hides the old rim
+  put(new THREE.RingGeometry(R * .2, R * .74, 48), rotor, .002);                  // brake disc seen between the spokes
+  /* the brake caliper stays still while the wheel turns */
+  const hold = w.caliper = new THREE.Group();
+  hold.position.x = face.position.x;
+  hold.rotation.y = face.rotation.y;
+  w.pivot.add(hold);
+  const pad = [-3, -2, -1, 0, 1, 2, 3].map(k => k * .13);
+  part(new THREE.ExtrudeGeometry([new THREE.Shape(pad.map(q => polar(q, R * .8)).concat(pad.slice().reverse().map(q => polar(q, R * .54))))],
+    { depth: .005, bevelEnabled: false }), red, 0, 0, .005, hold);
   if (style === 1) {                                                             // five broad silver spokes
     plate(each(5, a => [spoke(a, R * .15, R * .34, a, R * .95, R * .17)]), silver, .012, .03);
     plate(each(5, a => [-1, 1].map(e => spoke(a + e * .42, R * .2, R * .03, a + e * .12, R * .62, R * .02))), silver, .006);
     ring(.96, .075, silver, .035);
-  } else if (style === 2) {                                                      // thirty thin gloss black spokes
-    plate(each(15, a => [-1, 1].map(e => spoke(a + e * .03, R * .28, R * .035, a + e * .09, R * .93, R * .045))), black, .012, .025);
-    ring(.95, .065, black, .035); ring(.32, .06, black, .03);
+  } else if (style === 2) {                                                      // thirty thin gloss gun spokes
+    plate(each(15, a => [-1, 1].map(e => spoke(a + e * .03, R * .28, R * .035, a + e * .09, R * .93, R * .045))), silver, .012, .025);
+    ring(.95, .065, silver, .035); ring(.32, .06, silver, .03);
   } else if (style === 3) {                                                      // two-tone with a red ring inside
     ring(.8, .065, red, .008);
-    plate(each(15, a => [spoke(a, R * .22, R * .1, a + .12, R * .94, R * .13)]), black, .018, .018);
+    plate(each(15, a => [spoke(a, R * .22, R * .1, a + .12, R * .94, R * .13)]), gun, .018, .018);
     plate(each(15, a => [spoke(a, R * .24, R * .045, a + .12, R * .94, R * .075)]), silver, .036, .004);
-    ring(.96, .06, black, .032); ring(1, .022, silver, .05);
+    ring(.96, .06, gun, .032); ring(1, .022, silver, .05);
   } else if (style === 4) {                                                      // fifteen diamond-cut spokes
-    plate(each(15, a => [spoke(a, R * .3, R * .16, a, R * .9, R * .15)]), black, .012, .022);
+    plate(each(15, a => [spoke(a, R * .3, R * .16, a, R * .9, R * .15)]), gun, .012, .022);
     plate(each(15, a => [spoke(a, R * .3, R * .05, a, R * .92, R * .11)]), silver, .034, .004);
     put(new THREE.RingGeometry(R * .14, R * .36, 48), silver, .042);
-    ring(.94, .055, silver, .035); ring(1.02, .025, black, .03);
+    ring(.94, .055, silver, .035); ring(1.02, .025, gun, .03);
   } else {                                                                       // red Y-mesh
     const mesh5 = (wide1, wide2) => each(8, a => [spoke(a, R * .22, wide1, a, R * .56, wide1)].concat(
       [-1, 1].map(e => spoke(a, R * .52, wide2, a + e * .27, R * .94, wide2))));
-    plate(mesh5(R * .13, R * .085), black, .012, .022);
+    plate(mesh5(R * .13, R * .085), gun, .012, .022);
     plate(mesh5(R * .075, R * .04), red, .034, .004);
-    ring(.95, .06, black, .03); ring(.99, .022, red, .048);
+    ring(.95, .06, gun, .03); ring(.99, .022, red, .048);
   }
-  const hub = style === 5 ? red : style === 2 || style === 3 ? black : silver;
+  const hub = style === 5 ? red : style === 2 || style === 3 ? gun : silver;
   put(new THREE.CylinderGeometry(R * .27, R * .27, .03, 32), hub, .035).rotation.x = Math.PI / 2;
-  put(new THREE.CylinderGeometry(R * .12, R * .12, .02, 24), black, .056).rotation.x = Math.PI / 2;
+  put(new THREE.CylinderGeometry(R * .12, R * .12, .02, 24), gun, .056).rotation.x = Math.PI / 2;
   for (let k = 0; k < 5; k++) {                                                  // wheel nuts
     const at = polar(k / 5 * TURN - Math.PI / 2, R * .2);
     part(new THREE.CylinderGeometry(R * .04, R * .04, .022, 10), steel, at.x, at.y, .055, face).rotation.x = Math.PI / 2;
