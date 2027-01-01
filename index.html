@@ -125,7 +125,7 @@ nav { display: none; }
   <button class="play-btn" id="friendsBtn">👥 DOSTO KE SATH</button>
   <button class="play-btn" id="installBtn">📲 INSTALL</button>
   <p id="installHelp" style="display:none;font-size:12px;margin-top:8px;line-height:1.5">Chrome me ⋮ menu kholo, phir <b>Add to Home screen</b> ya <b>Install app</b> dabao.</p>
-  <div class="ver">v25</div>
+  <div class="ver">v26</div>
 </main>
 
 <div id="friendsModal" style="display:none;position:fixed;inset:0;z-index:999;background:rgba(9,13,22,.95);color:#fff;text-align:center;padding:24px 16px;overflow-y:auto">
@@ -186,6 +186,7 @@ nav { display: none; }
       <button class="icon-btn" id="mapBtn">🗺️ Map</button>
       <button class="icon-btn" id="soundBtn">🔊 Sound</button>
       <button class="icon-btn" id="songBtn">🎵 Gaane</button>
+      <button class="icon-btn" id="ytBtn">📺 YouTube</button>
       <button class="icon-btn" id="lightBtn">💡 Light Auto</button>
       <button class="icon-btn" id="cityBtn">🌆 Metro City</button>
       <button class="icon-btn" id="camBtn">🎥 Camera</button>
@@ -2997,6 +2998,13 @@ function songStore(mode, act) {
     } catch (e) { done([]); }
   });
 }
+function skipSong(step) {
+  if (player.src || !mySongs.length) return playSong(songAt + step);
+  const own = mySongs;
+  mySongs = [];
+  playSong(songAt + step);
+  mySongs = own;
+}
 function showSongBox() {
   $('songBox').style.display = 'block';
   $('songFrame').style.display = mySongs.length ? 'none' : 'block';
@@ -3045,6 +3053,7 @@ $('songFiles').onchange = async e => {
   mySongs = mySongs.concat(files);
   playSong(mySongs.length - files.length, true);
   $('songBox').style.display = 'none';
+  showCarScreen();
   toast('🎵 ' + files.length + ' gaane jud gaye');
   await songStore('readwrite', box => { files.forEach(f => box.add(f)); });
 };
@@ -3829,11 +3838,28 @@ $('gearModeBtn').addEventListener('pointerdown', e => {
   store(); hud(); toast(driveMode().name + ' mode');
 });
 $('raceBtn').addEventListener('pointerdown', e => { e.stopPropagation(); startRace(); });
+/* 🎵 = your own songs on the car's screen, no box on the game screen */
+function showCarScreen() { if (mode === 'drive' && !car.custom) camView = 2; }
 $('songBtn').onclick = () => {
-  if (songAt < 0) { playSong(0); if (mySongs.length) toast('🎵 Gaana car ki screen par · controls ke liye dobara dabao'); $('songBox').style.display = mySongs.length ? 'none' : 'block'; }
-  else if ($('songBox').style.display === 'none') showSongBox();
-  else if (mySongs.length) $('songBox').style.display = 'none';
-  else stopSongs();
+  if (!mySongs.length) {                                   // nothing added yet: pick songs straight away
+    toast('📁 Apne gaane chuno, wo car ki screen par chalenge');
+    return $('songFiles').click();
+  }
+  if (songAt >= 0 && player.src) {                          // already playing: show or hide the controls
+    if ($('songBox').style.display === 'none') showSongBox(); else $('songBox').style.display = 'none';
+    return;
+  }
+  playSong(0, true);
+  $('songBox').style.display = 'none';
+  showCarScreen();
+};
+$('ytBtn').onclick = () => {
+  if (songAt >= 0 && !player.src) return stopSongs();
+  const own = mySongs;
+  mySongs = [];                                            // play the YouTube list this time
+  playSong(0);
+  mySongs = own;
+  $('songFrame').style.display = 'block';
 };
 /* move the player out of the way: left, right or middle */
 let songSpot = 0;
@@ -3849,8 +3875,8 @@ $('songPlay').onclick = () => {
   else if (player.paused) player.play().catch(() => toast('Ye file nahi chal rahi'));
   else player.pause();
 };
-$('songNext').onclick = () => playSong(songAt + 1);
-$('songPrev').onclick = () => playSong(songAt - 1);
+$('songNext').onclick = () => skipSong(1);
+$('songPrev').onclick = () => skipSong(-1);
 $('songStop').onclick = () => stopSongs();
 $('hornBtn').addEventListener('pointerdown', () => { horn(); netSend({ t: 'h' }); });
 $('jumpBtn').addEventListener('pointerdown', jump);
