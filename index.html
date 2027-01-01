@@ -125,7 +125,7 @@ nav { display: none; }
   <button class="play-btn" id="friendsBtn">👥 DOSTO KE SATH</button>
   <button class="play-btn" id="installBtn">📲 INSTALL</button>
   <p id="installHelp" style="display:none;font-size:12px;margin-top:8px;line-height:1.5">Chrome me ⋮ menu kholo, phir <b>Add to Home screen</b> ya <b>Install app</b> dabao.</p>
-  <div class="ver">v21</div>
+  <div class="ver">v22</div>
 </main>
 
 <div id="friendsModal" style="display:none;position:fixed;inset:0;z-index:999;background:rgba(9,13,22,.95);color:#fff;text-align:center;padding:24px 16px;overflow-y:auto">
@@ -144,7 +144,7 @@ nav { display: none; }
 </div>
 
 <section id="gameSection">
-  <div id="songBox" style="display:none;position:absolute;left:50%;top:6px;transform:translateX(-50%);z-index:240;background:#000;border:1px solid #38bdf8;border-radius:10px;padding:4px;width:210px">
+  <div id="songBox" style="display:none;position:absolute;left:100px;top:66px;z-index:240;background:#000;border:1px solid #38bdf8;border-radius:10px;padding:4px;width:210px">
     <button class="icon-btn" id="songHide" style="display:none;width:100%;margin-bottom:4px">✖ Chhupao (gaana chalta rahega)</button>
     <div id="songFrame" style="width:200px;height:200px"></div>
     <div style="display:flex;gap:4px;margin-top:4px">
@@ -152,6 +152,7 @@ nav { display: none; }
       <button class="icon-btn" id="songPlay" style="flex:1;display:none">⏯</button>
       <button class="icon-btn" id="songNext" style="flex:1">⏭</button>
       <button class="icon-btn" id="songStop" style="flex:1">⏹</button>
+      <button class="icon-btn" id="songMove" style="flex:1">↔</button>
     </div>
     <div id="songName" style="color:#fde047;font-size:12px;text-align:center;padding:4px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis"></div>
     <label class="icon-btn" style="display:block;text-align:center;margin-top:4px">📁 Phone se gaane jodo<input id="songFiles" type="file" accept="audio/*" multiple style="display:none"></label>
@@ -2997,6 +2998,7 @@ function songStore(mode, act) {
 function showSongBox() {
   $('songBox').style.display = 'block';
   $('songFrame').style.display = mySongs.length ? 'none' : 'block';
+  $('songName').style.display = mySongs.length ? 'block' : 'none';
   $('songClear').style.display = mySongs.length ? 'block' : 'none';
   // only your own files can be hidden: YouTube's player has to stay on screen while it plays
   $('songHide').style.display = mySongs.length ? 'block' : 'none';
@@ -3825,6 +3827,14 @@ $('songBtn').onclick = () => {
   else if ($('songBox').style.display === 'none') showSongBox();
   else if (mySongs.length) $('songBox').style.display = 'none';
   else stopSongs();
+};
+/* move the player out of the way: left, right or middle */
+let songSpot = 0;
+$('songMove').onclick = () => {
+  songSpot = (songSpot + 1) % 3;
+  const s = $('songBox').style;
+  s.left = ['100px', 'auto', 'calc(50% - 105px)'][songSpot];
+  s.right = songSpot === 1 ? '10px' : 'auto';
 };
 $('songHide').onclick = () => $('songBox').style.display = 'none';
 $('songPlay').onclick = () => {
