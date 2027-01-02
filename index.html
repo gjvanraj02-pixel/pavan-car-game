@@ -125,7 +125,7 @@ nav { display: none; }
   <button class="play-btn" id="friendsBtn">👥 DOSTO KE SATH</button>
   <button class="play-btn" id="installBtn">📲 INSTALL</button>
   <p id="installHelp" style="display:none;font-size:12px;margin-top:8px;line-height:1.5">Chrome me ⋮ menu kholo, phir <b>Add to Home screen</b> ya <b>Install app</b> dabao.</p>
-  <div class="ver">v30</div>
+  <div class="ver">v31</div>
 </main>
 
 <div id="friendsModal" style="display:none;position:fixed;inset:0;z-index:999;background:rgba(9,13,22,.95);color:#fff;text-align:center;padding:24px 16px;overflow-y:auto">
@@ -925,6 +925,8 @@ function trimmedWheel(full, R) {
     const g = new THREE.BufferGeometry();
     for (const name in full.attributes) g.setAttribute(name, full.attributes[name]);
     g.setIndex(new THREE.BufferAttribute(new Uint32Array(keep), 1));
+    g.reach = [0, 0];                                        // how far the tyre itself sticks out on each side
+    for (const v of keep) g.reach = [Math.min(g.reach[0], p[v * 3]), Math.max(g.reach[1], p[v * 3])];
     TRIMMED.set(full, g);
   }
   return TRIMMED.get(full);
@@ -943,20 +945,24 @@ function styleWheel(mesh, i, w, style) {
     q.geo.computeBoundingBox();
     wide = Math.max(wide, side > 0 ? q.geo.boundingBox.max.x : -q.geo.boundingBox.min.x);
   }
-  wide = wide || .16;
-  const R = w.r * .72, env = sharedCarParts().env;
+  const R = w.r * .72;
+  let tyre = 0;
+  for (const q of modelGeo(CARS[i].key).parts) if (q.wheel === n) tyre = Math.max(tyre, side * trimmedWheel(q.geo, R).reach[side > 0 ? 1 : 0]);
+  wide = tyre || wide || .16;
+  const deep = wide - .075;                                    // the rim face sits just inside the tyre
+  const env = sharedCarParts().env;
   const mat = (color, metal, rough) => new THREE.MeshStandardMaterial({ color, metalness: metal, roughness: rough, envMap: env, side: THREE.DoubleSide });
   const silver = mat(0xeef1f5, .65, .22), gun = mat(0x9aa1ab, .7, .3), red = mat(0xd81a38, .5, .25), barrel = mat(0x9aa1ab, .7, .35), steel = mat(0x8b9098, .8, .35);
   /* the face is drawn flat (z points out of the wheel), then turned to the side of the car */
   const face = new THREE.Group();
-  face.position.x = side * (wide + .005);
+  face.position.x = side * deep;
   face.rotation.y = side * Math.PI / 2;
   g.add(face);
   const put = (geo, m, z) => part(geo, m, 0, 0, z, face);
   const plate = (shapes, m, z, deep = .02) => put(new THREE.ExtrudeGeometry(shapes, { depth: deep, bevelEnabled: false }), m, z);
   const ring = (radius, tube, m, z) => put(new THREE.TorusGeometry(R * radius, R * tube, 10, 48), m, z);
   const each = (count, make) => [...Array(count)].flatMap((_, k) => make(k / count * TURN + Math.PI / 2));
-  part(new THREE.CylinderGeometry(R * 1.01, R * 1.01, wide * 1.7, 40, 1, true), barrel, side * (wide * .15), 0, 0, g).rotation.z = Math.PI / 2;   // open barrel
+  part(new THREE.CylinderGeometry(R * 1.01, R * 1.01, .16, 40, 1, true), barrel, side * (deep - .08), 0, 0, g).rotation.z = Math.PI / 2;   // open barrel
   if (style === 1) {                                                             // five broad silver spokes
     plate(each(5, a => [spoke(a, R * .15, R * .34, a, R * .95, R * .17)]), silver, .012, .03);
     plate(each(5, a => [-1, 1].map(e => spoke(a + e * .42, R * .2, R * .03, a + e * .12, R * .62, R * .02))), silver, .006);
