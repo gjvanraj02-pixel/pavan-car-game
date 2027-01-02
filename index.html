@@ -30,9 +30,11 @@ nav { background: rgba(15,23,42,.95); padding: 14px 20px; display: flex; justify
 .cash-pill { background: rgba(20,83,45,.92); border: 1px solid #22c55e; color: #4ade80; padding: 7px 13px; border-radius: 12px; font-size: 14px; font-weight: 900; margin-bottom: 6px; width: fit-content; }
 .mission-pill { background: rgba(120,53,15,.9); border: 1px solid #f59e0b; color: #fde047; padding: 6px 12px; border-radius: 10px; font-size: 12px; font-weight: bold; display: none; margin-top: 4px; }
 .gear-box { display: inline-block; background: #facc15; color: #000; padding: 1px 7px; border-radius: 4px; margin-left: 6px; font-weight: 900; }
-.top-right-hud { position: absolute; top: 12px; right: 12px; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; z-index: 210; }
+.top-right-hud { position: absolute; top: 12px; right: 12px; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; z-index: 210; pointer-events: none; }
+.top-right-hud > * { pointer-events: auto; }
 #miniMapCanvas { width: 95px; height: 95px; border-radius: 50%; border: 3px solid #38bdf8; background: rgba(15,23,42,.88); }
-.action-btns { display: flex; gap: 5px; flex-wrap: wrap; justify-content: flex-end; max-width: 230px; }
+.action-btns { display: flex; gap: 5px; flex-wrap: wrap; justify-content: flex-end; max-width: 230px; pointer-events: none; }
+.action-btns > * { pointer-events: auto; }
 .icon-btn { background: rgba(15,23,42,.92); border: 1px solid #38bdf8; color: #fff; padding: 7px 10px; border-radius: 10px; font-size: 12px; font-weight: bold; cursor: pointer; }
 .shop-btn { background: linear-gradient(135deg,#f59e0b,#d97706); border-color: #fef08a; color: #000; }
 .mission-btn { background: linear-gradient(135deg,#22c55e,#16a34a); border-color: #bbf7d0; color: #000; }
@@ -49,23 +51,33 @@ nav { background: rgba(15,23,42,.95); padding: 14px 20px; display: flex; justify
 
 #carControls, #walkControls { position: absolute; inset: 0; pointer-events: none; z-index: 205; }
 #walkControls { display: none; }
-#steerBtns { position: absolute; bottom: 22px; left: 12px; display: flex; gap: 10px; pointer-events: auto; }
-#steerBtns .pedal { width: min(78px, 17vw); height: 90px; font-size: 30px; }
-.right-car-ui { position: absolute; bottom: 22px; right: 10px; display: flex; align-items: flex-end; gap: 8px; pointer-events: auto; }
-.pedal { background: rgba(255,255,255,.18); border: 2px solid rgba(255,255,255,.75); border-radius: 10px; color: #fff; font-weight: bold; display: flex; align-items: center; justify-content: center; touch-action: none; }
+#wheel { position: absolute; bottom: 12px; left: 14px; width: 128px; height: 128px; pointer-events: auto; touch-action: none; }
+#wheel svg { width: 100%; height: 100%; display: block; pointer-events: none; }
+.right-car-ui { position: absolute; bottom: 14px; right: 10px; display: flex; align-items: flex-end; gap: 8px; pointer-events: auto; }
+.pedal { background: rgba(10,13,20,.72); border: 2px solid rgba(255,255,255,.75); border-radius: 18px; color: #fff; font-weight: bold; display: flex; align-items: center; justify-content: center; touch-action: none; }
 .pedal.on { background: rgba(56,189,248,.55); transform: scale(.95); }
-#driftBtn { width: 50px; height: 65px; font-size: 14px; border-color: #facc15; color: #facc15; }
-#revPedal { width: 46px; height: 65px; font-size: 18px; }
-#brakePedal { width: 70px; height: 90px; font-size: 14px; background: rgba(239,68,68,.55); border-color: #fca5a5; }
-#gasPedal { width: 64px; height: 115px; font-size: 22px; }
+#driftBtn { width: 52px; height: 52px; border-radius: 50%; font-size: 12px; border-color: #facc15; color: #facc15; }
+#brakePedal { width: 70px; height: 88px; font-size: 32px; border-color: #ef4444; }
+#gasPedal { width: 66px; height: 110px; font-size: 38px; border-color: #22c55e; }
+#gearSel { position: absolute; bottom: 82px; right: 156px; display: flex; gap: 5px; pointer-events: auto; }
+#gearSel button { width: 38px; height: 34px; border-radius: 12px; border: none; background: rgba(10,13,20,.78); color: #fff; font-weight: 900; font-size: 15px; touch-action: none; }
+#gearSel button.on { background: #0284c7; }
+#gauges { position: absolute; left: 41%; bottom: 8px; transform: translateX(-50%); display: flex; gap: 10px; }
+.gauge { width: 82px; height: 82px; border-radius: 50%; display: flex; flex-direction: column; align-items: center; justify-content: center; color: #fff; background: radial-gradient(circle, #111827 61%, transparent 62%), conic-gradient(from 225deg, var(--c) calc(var(--p, 0) * 270deg), #475569 0 270deg, #111827 0); box-shadow: 0 2px 8px #0008; }
+.gauge b { font-size: 22px; line-height: 1; }
+.gauge small { font-size: 10px; color: #cbd5e1; margin-top: 3px; }
+#signals { position: absolute; top: 10px; right: 100px; display: flex; gap: 6px; pointer-events: auto; }
+#signals button { width: 40px; height: 40px; border-radius: 50%; border: none; background: rgba(10,13,20,.75); color: #fff; font-size: 19px; font-weight: 900; touch-action: none; }
+#signals #indLeft.on, #signals #indRight.on { background: #16a34a; }
+#signals #hazardBtn { color: #f87171; }
+#signals #hazardBtn.on { background: #dc2626; color: #fff; }
 #spawnBtn { position: absolute; left: 12px; top: 36%; z-index: 212; }
-#hornBtn { position: absolute; bottom: 160px; right: 20px; width: 48px; height: 48px; border-radius: 50%; background: rgba(0,0,0,.65); border: 2px solid rgba(255,255,255,.75); color: #fff; font-size: 20px; pointer-events: auto; }
+#hornBtn { position: absolute; bottom: 16px; left: 152px; width: 48px; height: 48px; border-radius: 50%; background: rgba(0,0,0,.65); border: 2px solid rgba(255,255,255,.75); color: #fff; font-size: 20px; pointer-events: auto; }
 #joystickBase { position: absolute; bottom: 30px; left: 30px; width: 110px; height: 110px; background: rgba(255,255,255,.15); border: 2px solid rgba(255,255,255,.5); border-radius: 50%; pointer-events: auto; touch-action: none; }
 #joystickStick { position: absolute; left: 30px; top: 30px; width: 46px; height: 46px; border-radius: 50%; background: rgba(56,189,248,.85); pointer-events: none; }
 @media (orientation: landscape) and (max-height: 500px) {
   #miniMapCanvas { width: 75px; height: 75px; }
   .action-btns { max-width: 340px; }
-  #hornBtn { bottom: 145px; }
 }
 .walk-btn { position: absolute; width: 74px; height: 74px; border-radius: 50%; background: rgba(0,0,0,.55); border: 2px solid rgba(255,255,255,.75); color: #fff; font-size: 12px; font-weight: bold; pointer-events: auto; touch-action: none; }
 .walk-btn.on { background: rgba(56,189,248,.7); }
@@ -82,15 +94,13 @@ nav { background: rgba(15,23,42,.95); padding: 14px 20px; display: flex; justify
 #gameSection.rot { right: auto; bottom: auto; left: 100vw; transform-origin: top left; transform: rotate(90deg); }
 .rot #miniMapCanvas { width: 75px; height: 75px; }
 .rot .action-btns { max-width: 340px; }
-.rot #steerBtns .pedal { width: 78px; }
-.rot #hornBtn { bottom: 145px; }
 .rot #shopModal { touch-action: pan-x; }
 #garageModal { display: none; position: absolute; inset: 0; background: rgba(9,13,22,.92); z-index: 255; padding: 40px 20px; text-align: center; color: #fff; overflow-y: auto; }
 #garageModal button { margin: 14px 8px 0; padding: 12px 18px; }
 #foodModal, #jobModal { display: none; position: absolute; inset: 0; background: rgba(9,13,22,.92); z-index: 255; padding: 24px 20px; text-align: center; color: #fff; overflow-y: auto; touch-action: pan-y; }
 #foodModal button, #jobModal button { margin: 10px 6px 0; padding: 12px 16px; }
 .rot #foodModal, .rot #jobModal { touch-action: pan-x; }
-#zoomBtns { position: absolute; left: 10px; top: 45%; z-index: 210; display: flex; flex-direction: column; gap: 8px; }
+#zoomBtns { position: absolute; left: 134px; top: 36%; z-index: 210; display: flex; flex-direction: column; gap: 8px; }
 #zoomBtns button { width: 40px; height: 40px; font-size: 16px; padding: 0; }
 </style>
 <style id="splash">
@@ -125,7 +135,7 @@ nav { display: none; }
   <button class="play-btn" id="friendsBtn">👥 DOSTO KE SATH</button>
   <button class="play-btn" id="installBtn">📲 INSTALL</button>
   <p id="installHelp" style="display:none;font-size:12px;margin-top:8px;line-height:1.5">Chrome me ⋮ menu kholo, phir <b>Add to Home screen</b> ya <b>Install app</b> dabao.</p>
-  <div class="ver">v32</div>
+  <div class="ver">v33</div>
 </main>
 
 <div id="friendsModal" style="display:none;position:fixed;inset:0;z-index:999;background:rgba(9,13,22,.95);color:#fff;text-align:center;padding:24px 16px;overflow-y:auto">
@@ -161,7 +171,7 @@ nav { display: none; }
   <div id="threeContainer"></div>
   <div class="top-left-hud">
     <div class="cash-pill" id="cashText">₹0</div>
-    <div class="hud-pill"><span id="speedText">0 km/h</span><span class="gear-box" id="gearText">N</span> <small id="rpmText">900 rpm</small></div>
+    <div class="hud-pill" style="display:none"><span id="speedText">0 km/h</span><span class="gear-box" id="gearText">N</span> <small id="rpmText">900 rpm</small></div>
     <button class="hud-pill" id="gearModeBtn" style="pointer-events:auto;cursor:pointer;color:#fff">🚗 NORMAL</button>
     <div class="hud-pill" id="damageText">🔧 100%</div>
     <div class="hud-pill" id="timeText">☀️ Din</div>
@@ -199,16 +209,24 @@ nav { display: none; }
   <div id="zoomBtns"><button class="icon-btn" id="zoomIn">➕</button><button class="icon-btn" id="zoomOut">➖</button></div>
 
   <div id="carControls">
-    <div id="steerBtns">
-      <button class="pedal" id="leftBtn">◀</button>
-      <button class="pedal" id="rightBtn">▶</button>
-    </div>
+    <div id="wheel"><svg viewBox="-50 -50 100 100">
+      <g id="wheelTurn" fill="none">
+        <circle r="45" stroke="#111827" stroke-width="9"/><circle r="49" stroke="#94a3b8" stroke-width="1.5"/><circle r="40" stroke="#94a3b8" stroke-width="1.5"/>
+        <path d="M-40 0H-14M14 0H40M0 14V40" stroke="#64748b" stroke-width="10"/>
+        <rect x="-16" y="-14" width="32" height="28" rx="9" fill="#1f2937" stroke="#94a3b8" stroke-width="1.5"/>
+        <path d="M0 -49V-40" stroke="#ef4444" stroke-width="4"/>
+      </g></svg></div>
     <button id="hornBtn">📢</button>
+    <div id="gearSel"><button data-g="P">P</button><button data-g="R">R</button><button data-g="N">N</button><button data-g="D" class="on">D</button></div>
+    <div id="signals"><button id="indLeft">←</button><button id="headBtn">💡</button><button id="hazardBtn">⚠</button><button id="indRight">→</button></div>
+    <div id="gauges">
+      <div class="gauge" id="speedGauge" style="--c:#f59e0b"><b id="speedNum">0</b><small>km/h</small></div>
+      <div class="gauge" id="rpmGauge" style="--c:#e5e7eb"><b id="gearNum">D1</b><small id="rpmNum">900 rpm</small></div>
+    </div>
     <div class="right-car-ui">
       <button class="pedal" id="driftBtn">DRIFT</button>
-      <button class="pedal" id="revPedal">R</button>
-      <button class="pedal" id="brakePedal">BRAKE</button>
-      <button class="pedal" id="gasPedal">A</button>
+      <button class="pedal" id="brakePedal">☰</button>
+      <button class="pedal" id="gasPedal">︽</button>
     </div>
   </div>
   <div id="walkControls"><div id="joystickBase"><div id="joystickStick"></div></div>
@@ -1288,23 +1306,26 @@ function gearbox(dt, c, gas) {
 }
 function drive(dt) {
   const c = CARS[save.car];
-  const gas = !P.air && (pedals.gas || keys.w || keys.arrowup);
-  const back = !P.air && (pedals.rev || keys.s || keys.arrowdown);
-  const brake = !P.air && pedals.brake;
+  const sel = P.sel || 'D', foot = !!(pedals.gas || keys.w || keys.arrowup);
+  const gas = !P.air && foot && (sel === 'D' || sel === 'N');
+  const back = !P.air && (keys.s || keys.arrowdown || (foot && sel === 'R'));
+  const brake = !P.air && (pedals.brake || sel === 'P');
   const icy = onSnow();
   const drift = pedals.drift || keys[' '];
   const keySteer = (keys.d || keys.arrowright ? 1 : 0) - (keys.a || keys.arrowleft ? 1 : 0);
-  steer += (((pedals.right ? 1 : 0) - (pedals.left ? 1 : 0)) - steer) * Math.min(1, dt * 8);   // smooth turn
+  if (wheelHeld === null) wheelTurn -= wheelTurn * Math.min(1, dt * 9);       // the wheel springs back
+  $('wheelTurn').setAttribute('transform', 'rotate(' + Math.round(wheelTurn * 120) + ')');
+  steer += (wheelTurn - steer) * Math.min(1, dt * 12);
   const s = keySteer || steer;
   P.turn = s;
 
   const slow = n => P.v = Math.sign(P.v) * Math.max(0, Math.abs(P.v) - n * dt);
-  P.burn = !!(brake && gas && Math.abs(P.v) < 12);       // brake held + accelerator: burnout
+  P.burn = !!(brake && gas && sel === 'D' && Math.abs(P.v) < 12);       // brake held + accelerator: burnout
   const pull = gearbox(dt, c, gas);
   if (P.air) {}                                          // flying: momentum only
   else if (brake) slow(icy ? 24 : 55);                                   // brake beats everything
   else if (back) { if (P.v > 0) slow(c.acc * 2); else P.v -= c.acc * .12 * dt; }
-  else if (gas) P.v += pull * dt;
+  else if (gas && sel === 'D') P.v += pull * dt;
   else P.v *= Math.pow(.86, dt);                        // coasting
   const health = 1 - damageOf(save.car) * .0045;   // a damaged car is slower
   P.v = clamp(P.v, -10, c.top * health);
@@ -1479,6 +1500,13 @@ function hud() {
   $('gearText').textContent = v < -.5 ? 'R' : v < .5 ? 'N' : 'D' + (P.gear || 1);
   $('rpmText').textContent = Math.round((mode === 'drive' && P.rpm || IDLE) / 100) * 100 + ' rpm';
   $('gearModeBtn').textContent = driveMode().name;
+  const kmh = Math.round(Math.abs(v) * 3.6), rpm = Math.round((mode === 'drive' && P.rpm || IDLE) / 100) * 100, sel = P.sel || 'D';
+  $('speedNum').textContent = kmh;
+  $('gearNum').textContent = sel === 'D' ? 'D' + (P.gear || 1) : sel;
+  $('rpmNum').textContent = rpm + ' rpm';
+  $('speedGauge').style.setProperty('--p', Math.min(1, kmh / 240).toFixed(3));
+  $('rpmGauge').style.setProperty('--p', Math.min(1, rpm / REDLINE).toFixed(3));
+  blink(car, save.car, signal);
 }
 
 /* ---------- navigation: pin a place, follow the line on the road ---------- */
@@ -1678,7 +1706,8 @@ function loop(t) {
 function resetInput() {
   for (const k in pedals) pedals[k] = false;
   for (const k in keys) delete keys[k];
-  steer = joy.x = joy.y = 0;
+  steer = joy.x = joy.y = wheelTurn = 0;
+  wheelHeld = null;
   $('joystickStick').style.transform = '';
   document.querySelectorAll('.pedal').forEach(p => p.classList.remove('on'));
 }
@@ -1757,9 +1786,72 @@ drag($('joystickBase'), e => {
   $('joystickStick').style.transform = `translate(${x * 35}px, ${y * 35}px)`;
 }, () => { joy.x = joy.y = 0; $('joystickStick').style.transform = ''; });
 
-for (const [id, key] of [['gasPedal', 'gas'], ['brakePedal', 'brake'], ['driftBtn', 'drift'], ['revPedal', 'rev'], ['leftBtn', 'left'], ['rightBtn', 'right']]) {
+for (const [id, key] of [['gasPedal', 'gas'], ['brakePedal', 'brake'], ['driftBtn', 'drift']]) {
   const el = $(id);
   drag(el, () => { pedals[key] = true; el.classList.add('on'); }, () => { pedals[key] = false; el.classList.remove('on'); });
+}
+
+/* steering wheel: put a finger on it and turn */
+let wheelTurn = 0, wheelHeld = null, wheelFrom = 0;
+const wheelAngle = e => { const [x, y] = offset(e, $('wheel')); return Math.atan2(y, x); };
+drag($('wheel'), e => {
+  const a = wheelAngle(e);
+  if (wheelHeld !== null) wheelTurn = clamp(wheelTurn + Math.atan2(Math.sin(a - wheelHeld), Math.cos(a - wheelHeld)) / (Math.PI * .55), -1, 1);
+  wheelHeld = a;
+}, () => { wheelHeld = null; });
+/* P R N D */
+function selectGear(g) {
+  if ((g === 'P' || g === 'R' && P.v > 2 || g === 'D' && P.v < -2) && Math.abs(P.v) > 2) { toast('Pehle gaadi roko'); return; }
+  P.sel = g;
+  for (const b of $('gearSel').children) b.classList.toggle('on', b.dataset.g === g);
+}
+for (const b of $('gearSel').children) b.addEventListener('pointerdown', () => selectGear(b.dataset.g));
+/* indicators and hazard */
+let signal = 0;                                   // 1 left, 2 right, 3 both
+function setSignal(n) {
+  signal = signal === n ? 0 : n;
+  $('indLeft').classList.toggle('on', signal === 1); $('indRight').classList.toggle('on', signal === 2); $('hazardBtn').classList.toggle('on', signal === 3);
+}
+$('indLeft').addEventListener('pointerdown', () => setSignal(1));
+$('indRight').addEventListener('pointerdown', () => setSignal(2));
+$('hazardBtn').addEventListener('pointerdown', () => setSignal(3));
+$('headBtn').addEventListener('pointerdown', () => $('lightBtn').click());
+/* the blinking lamps on the four corners of a car; left is +x when facing forward */
+function blink(mesh, i, value) {
+  if (!mesh || !mesh.chassis) return;
+  if (!value && !mesh.lamps) return;
+  if (!mesh.lamps || mesh.lamps.parent !== mesh.chassis || mesh.lampCar !== i) {
+    if (mesh.lamps) mesh.chassis.remove(mesh.lamps);
+    mesh.lampCar = i;
+    mesh.lamps = new THREE.Group();
+    const amber = new THREE.MeshBasicMaterial({ color: 0xffa200 }), u = underside(i);
+    for (const side of [1, -1]) for (const end of [u.nose, u.tail]) {
+      const y = end.y + .3, x = side * end.x * .82, z = faceZ(CARS[i].key, x, y, end === u.nose ? 1 : -1) ?? end.z;
+      const lamp = part(new THREE.BoxGeometry(.2, .11, .07), amber, x, y, z, mesh.lamps);
+      lamp.userData.side = side > 0 ? 1 : 2;
+      lamp.castShadow = false;
+    }
+    mesh.chassis.add(mesh.lamps);
+  }
+  const lit = performance.now() % 800 < 420;
+  for (const lamp of mesh.lamps.children) lamp.visible = lit && (value & lamp.userData.side) > 0;
+}
+/* how far the body reaches forward (dir 1) or back (dir -1) at a point */
+function faceZ(k, x, y, dir) {
+  let far = null;
+  for (const q of modelGeo(k).parts) if (!q.wheel) {
+    const p = q.geo.attributes.position.array, ix = q.geo.index.array;
+    for (let n = 0; n < ix.length; n += 3) {
+      const a = ix[n] * 3, b = ix[n + 1] * 3, c = ix[n + 2] * 3;
+      const d = (p[b + 1] - p[c + 1]) * (p[a] - p[c]) + (p[c] - p[b]) * (p[a + 1] - p[c + 1]);
+      if (Math.abs(d) < 1e-9) continue;
+      const u = ((p[b + 1] - p[c + 1]) * (x - p[c]) + (p[c] - p[b]) * (y - p[c + 1])) / d, v = ((p[c + 1] - p[a + 1]) * (x - p[c]) + (p[a] - p[c]) * (y - p[c + 1])) / d;
+      if (u < -1e-4 || v < -1e-4 || u + v > 1.0001) continue;
+      const z = u * p[a + 2] + v * p[b + 2] + (1 - u - v) * p[c + 2];
+      if (far === null || z * dir > far * dir) far = z;
+    }
+  }
+  return far === null ? null : far + dir * .02;
 }
 
 let audio;
@@ -1814,7 +1906,7 @@ function startSound() {
 function engineSound(paused) {
   if (!snd) return;
   const t = audio.currentTime, top = CARS[save.car].top, v = Math.abs(P.v), driving = mode === 'drive' && !paused;
-  const gas = driving && (pedals.gas || pedals.rev || keys.w || keys.s || keys.arrowup || keys.arrowdown);
+  const gas = driving && (pedals.gas || keys.w || keys.s || keys.arrowup || keys.arrowdown);
   const rpm = !driving ? (v < 1 ? 0 : .25) : v < 1 && !gas ? 0 : (P.rpm || IDLE) / REDLINE * 1.05;
   const deep = { mustang: .85, challenger: .8, bmw: .9, sher: .85, scorpio: .92, fortuner: .9, roxx: .93 }[CARS[save.car].key] || 1.05;
   snd.motor.playbackRate.setTargetAtTime((.62 + rpm * 1.9) * deep, t, .07);
@@ -3806,7 +3898,7 @@ function netSend(msg, except) {
 }
 function myState() {
   return { t: 's', name: myName(), car: save.car, mods: modsOf(save.car), town: save.town || 0, x: P.x, z: P.z, h: P.h, v: P.v,
-    burn: !!P.burn, skid: !!P.skid, walk: mode === 'walk', wx: W.x, wz: W.z, wh: W.h };
+    burn: !!P.burn, skid: !!P.skid, ind: signal, walk: mode === 'walk', wx: W.x, wz: W.z, wh: W.h };
 }
 function addLink(c) {
   c.on('open', () => {
@@ -3843,7 +3935,7 @@ function gotState(id, m) {
   const mods = {};
   for (const [key, , count] of MODS) mods[key] = Math.abs(Math.floor(num(m.mods && m.mods[key], 99))) % count;
   Object.assign(f, { name: String(m.name || 'Dost').slice(0, 12), car: Math.abs(Math.floor(num(m.car, 99))) % CARS.length, mods,
-    town: num(m.town, 9), tx: num(m.x), tz: num(m.z), th: num(m.h, 1e5), v: num(m.v, 120), walk: !!m.walk, burn: !!m.burn, skid: !!m.skid, wx: num(m.wx), wz: num(m.wz), wh: num(m.wh, 1e5), seen: performance.now() });
+    town: num(m.town, 9), tx: num(m.x), tz: num(m.z), th: num(m.h, 1e5), v: num(m.v, 120), walk: !!m.walk, burn: !!m.burn, skid: !!m.skid, ind: num(m.ind, 3), wx: num(m.wx), wz: num(m.wz), wh: num(m.wh, 1e5), seen: performance.now() });
 }
 function dropFriend(id) {
   delete lobby[id];
@@ -3961,6 +4053,7 @@ function friendsTick(dt) {
     f.mesh.rotation.y = f.h;
     spinWheels(f.mesh, f.v, 0, dt);
     if (same && !f.walk) friendSmoke(f, dt);
+    blink(f.mesh, f.car, f.ind);
     if (f.walk) { f.man.position.set(f.wx, groundY(f.wx, f.wz), f.wz); f.man.rotation.y = f.wh; f.man.animate(dt, false, false); }
     const at = f.walk ? f.man.position : f.mesh.position;
     f.tag.position.set(at.x, at.y + 3.1, at.z);
