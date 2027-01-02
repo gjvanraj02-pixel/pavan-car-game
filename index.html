@@ -138,7 +138,7 @@ nav { display: none; }
   <button class="play-btn" id="friendsBtn">👥 DOSTO KE SATH</button>
   <button class="play-btn" id="installBtn">📲 INSTALL</button>
   <p id="installHelp" style="display:none;font-size:12px;margin-top:8px;line-height:1.5">Chrome me ⋮ menu kholo, phir <b>Add to Home screen</b> ya <b>Install app</b> dabao.</p>
-  <div class="ver">v38</div>
+  <div class="ver">v39</div>
 </main>
 
 <div id="friendsModal" style="display:none;position:fixed;inset:0;z-index:999;background:rgba(9,13,22,.95);color:#fff;text-align:center;padding:24px 16px;overflow-y:auto">
@@ -3163,7 +3163,7 @@ const CABINS = {
   toofan:   { name: 'TOOFAN', vents: 'rect', hood: 'slats', seat: 0x17181c, dash: 0x0f1013, panel: 0xf26b06, glow: 0xff7a00, r: .18, flat: true, bucket: true, cage: 0xf26b06 },
   sher:     { name: 'SHER', vents: 'rect', hood: 'scoop', seat: 0x141a2e, dash: 0x0f1013, panel: 0x0a3dc4, glow: 0x3b82f6, r: .18, flat: true, bucket: true, cage: 0x9ca3af },
   swift:    { name: 'SWIFT', vents: 'round', seat: 0x1b1c20, dash: 0x15161a, panel: 0xb3122a, glow: 0xef4444, top: 0x1f2025, r: .185, flat: true, stitch: 0xef4444 },
-  scorpio:  { name: 'SCORPIO S11', vents: 'vert', hood: 'scoop', seat: 0xbfa57e, dash: 0x17181c, panel: 0x8a5a2b, glow: 0xfbbf24, top: 0x1d1e22, lift: .22, r: .21, handles: true },
+  scorpio:  { name: 'SCORPIO S11', vents: 'vert', hood: 'scoop', seat: 0xbfa57e, dash: 0x17181c, panel: 0x8a5a2b, glow: 0xfbbf24, top: 0x1d1e22, lift: .32, r: .21, handles: true },
   roxx:     { name: 'THAR ROXX', vents: 'rect', hood: 'thar', grab: true, seat: 0xd8d2c4, dash: 0x2b2d31, panel: 0x50545b, glow: 0x22c55e, top: 0x44484f, r: .2, handles: true, bolts: true, cage: 0x17181c },
   car4:     { name: 'CLASSIC', vents: 'round', hood: 'strip', seat: 0xd9c7a3, dash: 0x2a1a10, panel: 0x9a6430, glow: 0xffe4b5, top: 0x6a4426, r: .235, thin: true, bench: true, chrome: true },
   fortuner: { name: 'FORTUNER', vents: 'vert', hood: 'creases', seat: 0x6b3f24, dash: 0x1a1512, panel: 0x6b3f1e, glow: 0x22d3ee, top: 0x221c19, r: .21, handles: true, stitch: 0xd9c7a3 },
@@ -3174,8 +3174,8 @@ function frontOfCar(g, w, dashY, dashZ, eyeY, lift = 0) {
   let mirrors = 0;
   for (const piece of car.chassis.children) {
     const geo = piece.geometry;
-    if (!geo || !geo.index || !geo.attributes.normal || car.glass.includes(piece.material)) continue;
-    const p = geo.attributes.position.array, ix = geo.index.array, keep = [];
+    if (!geo || !geo.attributes.normal || car.glass.includes(piece.material)) continue;
+    const p = geo.attributes.position.array, ix = geo.index ? geo.index.array : Uint32Array.from({ length: p.length / 3 }, (v, i) => i), keep = [];
     for (let n = 0; n < ix.length; n += 3) {
       let front = true, mirror = true;
       for (let k = 0; k < 3; k++) {
@@ -3332,7 +3332,7 @@ function buildCockpit() {
     bar([x * (w + .02), dashY + .19, dashZ - .02], [x * (w + .17), dashY + .27, dashZ - .02], .04, dark);
     boxAt(.2, .14, .09, paint, x * (w + .17), dashY + .27, dashZ - .02);
   }
-  g.userData = { wheel, hold, eyeY, seat, cluster, media, drawn: 0, key: car.carIndex + ':' + car.paint.color.getHex() };
+  g.userData = { wheel, hold, eyeY, seat, cluster, media, drawn: 0, key: car.carIndex + ':' + car.paint.color.getHex() + ':' + car.dentKey };
   return g;
 }
 const SONGS = ['-CJ3_0vyzNs', 'GgmFC8y8q3k', 'M8vDwlHigJA', 'C9OmyNRyz4E'];
@@ -3486,7 +3486,7 @@ function drawDash(u) {
 }
 function cockpitView(inside) {
   if (inside && car.paint && !car.custom) {
-    const key = car.carIndex + ':' + car.paint.color.getHex();
+    const key = car.carIndex + ':' + car.paint.color.getHex() + ':' + car.dentKey;
     if (!cockpit || cockpit.userData.key !== key) {
       if (cockpit) car.remove(cockpit);
       cockpit = buildCockpit();
