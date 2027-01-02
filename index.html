@@ -125,7 +125,7 @@ nav { display: none; }
   <button class="play-btn" id="friendsBtn">👥 DOSTO KE SATH</button>
   <button class="play-btn" id="installBtn">📲 INSTALL</button>
   <p id="installHelp" style="display:none;font-size:12px;margin-top:8px;line-height:1.5">Chrome me ⋮ menu kholo, phir <b>Add to Home screen</b> ya <b>Install app</b> dabao.</p>
-  <div class="ver">v31</div>
+  <div class="ver">v32</div>
 </main>
 
 <div id="friendsModal" style="display:none;position:fixed;inset:0;z-index:999;background:rgba(9,13,22,.95);color:#fff;text-align:center;padding:24px 16px;overflow-y:auto">
@@ -279,11 +279,11 @@ const CARS = [
 const PAINTS = [null, 0x101114, 0xc81e1e, 0xf8fafc, 0x2563eb, 0xfacc15, 0x16a34a, 0xec4899];
 const MODS = [
   ['paint', '🎨 Colour', 8], ['rims', '🛞 Alloy rim', 6], ['big', '🏔️ Tyre size + lift', 3], ['spoiler', '🏁 Spoiler', 4],
-  ['neon', '🌈 Niche wali light', 7], ['lights', '💡 Roof lights', 2]
+  ['glass', '🕶️ Black glass', 2], ['neon', '🌈 Niche wali light', 7], ['lights', '💡 Roof lights', 2]
 ];
 const MOD_NAMES = {
   rims: ['Stock', 'Silver 5-spoke', 'Chrome multi-spoke', 'Red ring', 'Diamond cut', 'Red mesh'], big: ['Stock', 'Big', 'Monster'],
-  spoiler: ['Off', 'Lip', 'Sport', 'GT wing'], neon: ['Off', 'Blue', 'Pink', 'Green', 'Red', 'Orange', 'Purple']
+  glass: ['ON', 'OFF'], spoiler: ['Off', 'Lip', 'Sport', 'GT wing'], neon: ['Off', 'Blue', 'Pink', 'Green', 'Red', 'Orange', 'Purple']
 };
 const NEONS = [0, 0x22d3ee, 0xd946ef, 0x4ade80, 0xff2d2d, 0xff8a00, 0x8b5cf6];
 const BIG_SCALE = [1, 1.2, 1.45], BIG_LIFT = [0, .2, .45];
@@ -883,6 +883,7 @@ function buildModel(mesh, i) {
   addCarTextures(c);
   mesh.wheels.forEach(w => mesh.remove(w.pivot));
   while (mesh.chassis.children.length) mesh.chassis.remove(mesh.chassis.children[0]);
+  mesh.glass = [];
   const mats = d.mats.map((m, n) => {
     const o = {
       color: new THREE.Color(m.c[0], m.c[1], m.c[2]), metalness: m.m, roughness: m.r, map: geo.textures[n],
@@ -890,6 +891,12 @@ function buildModel(mesh, i) {
     };
     if (m.a < 1) Object.assign(o, { transparent: true, opacity: m.a });
     if (m.cut) o.alphaTest = .5;
+    if (m.a < 1 && Math.abs(m.c[2] - .18) < .02 && Math.abs(m.c[0] - .09) < .02) {            // window glass
+      const glass = new THREE.MeshStandardMaterial(o);
+      glass.userData = { color: o.color.clone(), opacity: m.a };
+      mesh.glass.push(glass);
+      return glass;
+    }
     if (!m.paint) return new THREE.MeshStandardMaterial(o);
     const paint = new THREE.MeshPhysicalMaterial(Object.assign(o, { clearcoat: 1, clearcoatRoughness: .08 }));
     paint.userData = { color: o.color.clone(), map: o.map };
@@ -1059,11 +1066,37 @@ function addSpoiler(mesh, i, style, g) {
   part(new THREE.BoxGeometry(w * (style === 3 ? 1.08 : .95), .06, style === 3 ? .42 : .26), black, 0, wing, z - .03, g).rotation.x = -.12;
   if (style === 3) for (const x of [-w * .55, w * .55]) part(new THREE.BoxGeometry(.05, .24, .48), black, x, wing, z - .03, g);
 }
+/* where the bottom edge of the body really is, so the lights are fixed to it */
+const UNDER = {};
+function underside(i) {
+  const k = CARS[i].key;
+  if (UNDER[k]) return UNDER[k];
+  const geo = modelGeo(k), d = carData(k);
+  /* the outline of the body where it is sliced across at z */
+  const slice = z => {
+    const pts = [];
+    for (const q of geo.parts) if (!q.wheel) {
+      const p = q.geo.attributes.position.array, ix = q.geo.index.array;
+      for (let n = 0; n < ix.length; n += 3) for (let e = 0; e < 3; e++) {
+        const a = ix[n + e] * 3, b = ix[n + (e + 1) % 3] * 3;
+        if ((p[a + 2] - z) * (p[b + 2] - z) >= 0) continue;
+        const t = (z - p[a + 2]) / (p[b + 2] - p[a + 2]);
+        pts.push([Math.abs(p[a] + (p[b] - p[a]) * t), p[a + 1] + (p[b + 1] - p[a + 1]) * t]);
+      }
+    }
+    const outer = pts.filter(q => q[0] > geo.halfW * .35 && q[1] > .12);
+    const y = outer.length ? Math.min(...outer.map(q => q[1])) : .35;
+    return { z, y, x: Math.max(.4, ...outer.filter(q => q[1] < y + .2).map(q => q[0])) };
+  };
+  const zs = d.c.slice(1).map(c => c[2]), back = Math.min(...zs) + d.r[0] + .06, front = Math.max(...zs) - d.r[0] - .06;
+  const middle = [.15, .35, .5, .65, .85].map(t => slice(back + (front - back) * t)).sort((a, b) => a.y - b.y)[2];
+  return UNDER[k] = { side: middle, back: { z: back }, front: { z: front }, nose: slice(geo.nose - .16), tail: slice(geo.tail + .16) };
+}
 /* light tubes under the car and their glow on the road */
 function addUnderglow(mesh, color, g) {
-  const tube = new THREE.MeshBasicMaterial({ color }), long = (mesh.nose - mesh.tail) * .62, mid = (mesh.nose + mesh.tail) / 2;
-  for (const x of [-1, 1]) part(new THREE.BoxGeometry(.09, .07, long), tube, x * (mesh.halfW - .06), .3, mid, g);
-  for (const z of [mesh.tail + .25, mesh.nose - .25]) part(new THREE.BoxGeometry(mesh.halfW * 1.3, .07, .09), tube, 0, .3, z, g);
+  const tube = new THREE.MeshBasicMaterial({ color }), mid = (mesh.nose + mesh.tail) / 2, u = underside(mesh.carIndex);
+  for (const x of [-1, 1]) part(new THREE.BoxGeometry(.06, .05, u.front.z - u.back.z), tube, x * (u.side.x - .02), u.side.y - .005, (u.front.z + u.back.z) / 2, g);
+  for (const end of [u.nose, u.tail]) part(new THREE.BoxGeometry(end.x * 1.5, .05, .06), tube, 0, end.y - .005, end.z, g);
   const map = canvasTex(128, (c, s) => {
     const r = c.createRadialGradient(s / 2, s / 2, 0, s / 2, s / 2, s / 2);
     r.addColorStop(0, 'rgba(255,255,255,1)'); r.addColorStop(.55, 'rgba(255,255,255,.6)'); r.addColorStop(1, 'rgba(255,255,255,0)');
@@ -1084,6 +1117,10 @@ function styleCar(mesh, i, mods) {
   }
   mesh.lift = mesh.wheels[0].r * BIG_LIFT[m.big || 0];
   mesh.chassis.position.y = mesh.lift;
+  for (const glass of mesh.glass || []) {
+    if (m.glass) { glass.color.copy(glass.userData.color); glass.opacity = glass.userData.opacity; }
+    else { glass.color.setHex(0x010102); glass.opacity = .98; }
+  }
   const paint = PAINTS[m.paint || 0], own = mesh.paint.userData, map = paint === null ? own.map : null;
   if (paint === null) mesh.paint.color.copy(own.color); else mesh.paint.color.setHex(paint);
   if (mesh.paint.map !== map) { mesh.paint.map = map; mesh.paint.needsUpdate = true; }
@@ -1628,6 +1665,7 @@ function loop(t) {
   const paused = $('shopModal').style.display === 'block' || $('mapModal').style.display === 'flex' || $('garageModal').style.display === 'block' || $('foodModal').style.display === 'block' || $('jobModal').style.display === 'block';
   if (!paused) { update(dt); navigate(dt); smoke(dt); }
   engineSound(paused);
+  songFade();
   updateSky(paused ? 0 : dt);
   if (t - mapDrawn > 100) { mapDrawn = t; miniMap(); }
   hud();
@@ -3166,9 +3204,21 @@ function playSong(i, keepHidden) {
   frame.style.border = '0';
   frame.allow = 'autoplay; encrypted-media';
   frame.referrerPolicy = 'strict-origin-when-cross-origin';
-  frame.src = 'https://www.youtube.com/embed/' + SONGS[songAt] + '?autoplay=1&playsinline=1&loop=1&playlist=' + rest.join(',');
+  frame.src = 'https://www.youtube.com/embed/' + SONGS[songAt] + '?autoplay=1&playsinline=1&loop=1&enablejsapi=1&playlist=' + rest.join(',');
+  frame.onload = () => { songVolume = -1; };
   $('songFrame').replaceChildren(frame);
   $('songName').textContent = 'YouTube gaana ' + (songAt + 1);
+}
+let songVolume = 1;
+function songFade() {
+  if (songAt < 0) return;
+  const far = mode === 'walk' ? Math.hypot(W.x - P.x, W.z - P.z) : 0;
+  const v = Math.round(clamp(1 - (far - 3) / 30, .04, 1) * 25) / 25;
+  if (v === songVolume) return;
+  songVolume = v;
+  player.volume = v;
+  const frame = $('songFrame').firstChild;
+  if (frame && frame.contentWindow) frame.contentWindow.postMessage(JSON.stringify({ event: 'command', func: 'setVolume', args: [Math.round(v * 100)] }), 'https://www.youtube.com');
 }
 function stopSongs() {
   songAt = -1;
