@@ -138,7 +138,7 @@ nav { display: none; }
   <button class="play-btn" id="friendsBtn">👥 DOSTO KE SATH</button>
   <button class="play-btn" id="installBtn">📲 INSTALL</button>
   <p id="installHelp" style="display:none;font-size:12px;margin-top:8px;line-height:1.5">Chrome me ⋮ menu kholo, phir <b>Add to Home screen</b> ya <b>Install app</b> dabao.</p>
-  <div class="ver">v39</div>
+  <div class="ver">v40</div>
 </main>
 
 <div id="friendsModal" style="display:none;position:fixed;inset:0;z-index:999;background:rgba(9,13,22,.95);color:#fff;text-align:center;padding:24px 16px;overflow-y:auto">
@@ -3163,38 +3163,73 @@ const CABINS = {
   toofan:   { name: 'TOOFAN', vents: 'rect', hood: 'slats', seat: 0x17181c, dash: 0x0f1013, panel: 0xf26b06, glow: 0xff7a00, r: .18, flat: true, bucket: true, cage: 0xf26b06 },
   sher:     { name: 'SHER', vents: 'rect', hood: 'scoop', seat: 0x141a2e, dash: 0x0f1013, panel: 0x0a3dc4, glow: 0x3b82f6, r: .18, flat: true, bucket: true, cage: 0x9ca3af },
   swift:    { name: 'SWIFT', vents: 'round', seat: 0x1b1c20, dash: 0x15161a, panel: 0xb3122a, glow: 0xef4444, top: 0x1f2025, r: .185, flat: true, stitch: 0xef4444 },
-  scorpio:  { name: 'SCORPIO S11', vents: 'vert', hood: 'scoop', seat: 0xbfa57e, dash: 0x17181c, panel: 0x8a5a2b, glow: 0xfbbf24, top: 0x1d1e22, lift: .32, r: .21, handles: true },
+  scorpio:  { name: 'SCORPIO S11', vents: 'vert', hood: 'scoop', seat: 0xbfa57e, dash: 0x17181c, panel: 0x8a5a2b, glow: 0xfbbf24, top: 0x1d1e22, r: .21, handles: true },
   roxx:     { name: 'THAR ROXX', vents: 'rect', hood: 'thar', grab: true, seat: 0xd8d2c4, dash: 0x2b2d31, panel: 0x50545b, glow: 0x22c55e, top: 0x44484f, r: .2, handles: true, bolts: true, cage: 0x17181c },
   car4:     { name: 'CLASSIC', vents: 'round', hood: 'strip', seat: 0xd9c7a3, dash: 0x2a1a10, panel: 0x9a6430, glow: 0xffe4b5, top: 0x6a4426, r: .235, thin: true, bench: true, chrome: true },
   fortuner: { name: 'FORTUNER', vents: 'vert', hood: 'creases', seat: 0x6b3f24, dash: 0x1a1512, panel: 0x6b3f1e, glow: 0x22d3ee, top: 0x221c19, r: .21, handles: true, stitch: 0xd9c7a3 },
   bmw:      { name: 'M5', vents: 'rect', hood: 'creases', seat: 0x8f1622, dash: 0x0b0c0f, panel: 0x2a2d33, glow: 0x60a5fa, r: .19, flat: true, bucket: true, curved: true, stripes: true }
 };
-/* what the driver sees ahead is the car itself: its real bonnet, wings and side mirrors, cut out of the same model */
-function frontOfCar(g, w, dashY, dashZ, eyeY, lift = 0) {
-  let mirrors = 0;
+/* this car's own side mirrors, cut out of the model */
+function mirrorsOfCar(g, w, dashY, dashZ, eyeY) {
+  let found = 0;
   for (const piece of car.chassis.children) {
     const geo = piece.geometry;
     if (!geo || !geo.attributes.normal || car.glass.includes(piece.material)) continue;
     const p = geo.attributes.position.array, ix = geo.index ? geo.index.array : Uint32Array.from({ length: p.length / 3 }, (v, i) => i), keep = [];
     for (let n = 0; n < ix.length; n += 3) {
-      let front = true, mirror = true;
+      let mirror = true;
       for (let k = 0; k < 3; k++) {
         const v = ix[n + k] * 3, x = Math.abs(p[v]), y = p[v + 1], z = p[v + 2];
-        if (z < dashZ + .12 || y > eyeY - .22) front = false;
         if (x < w + .14 || y < dashY - .12 || y > eyeY + .05 || z < .45 || z > dashZ + .7) mirror = false;
       }
-      if (mirror) mirrors++;
-      if (front || mirror) keep.push(ix[n], ix[n + 1], ix[n + 2]);
+      if (mirror) keep.push(ix[n], ix[n + 1], ix[n + 2]);
     }
     if (!keep.length) continue;
+    found += keep.length / 3;
     const cut = new THREE.BufferGeometry();
     for (const name in geo.attributes) cut.setAttribute(name, geo.attributes[name]);
     cut.setIndex(new THREE.BufferAttribute(new Uint32Array(keep), 1));
     const m = new THREE.Mesh(cut, piece.material);
-    m.position.y = car.chassis.position.y + lift;
+    m.position.y = car.chassis.position.y;
     g.add(m);
   }
-  return mirrors;
+  return found;
+}
+/* one smooth bonnet in the car's paint, shaped for each car: crown, creases, scoop or wheel arches */
+function bonnetShape(w, z0, z1, y0, style) {
+  const NU = 40, NV = 24, pos = [], index = [];
+  const bump = (d, size) => Math.exp(-((d / size) ** 2));
+  const height = (u, v) => {
+    const a = Math.abs(u);
+    let h = y0 - .14 * v ** 1.7 + (style === 'thar' ? .015 : .07) * (1 - u * u);
+    if (v > .86) h -= (v - .86) * .6;                                                  // rounded nose
+    if (style === 'thar') h += .1 * bump(a - .86, .1);                                 // wheel arches
+    else h += (style === 'creases' ? .045 : .025) * bump(a - .55, .07) * (1 - v * .4);
+    if (style === 'scoop') h += .11 * bump(u, .24) * bump(v - .42, .17);
+    return h;
+  };
+  const half = v => w * (.97 - .2 * v * v);
+  for (let j = 0; j <= NV; j++) for (let i = 0; i <= NU; i++) {
+    const u = i / NU * 2 - 1, v = j / NV;
+    pos.push(u * half(v), height(u, v), z0 + (z1 - z0) * v);
+  }
+  for (let j = 0; j < NV; j++) for (let i = 0; i < NU; i++) {
+    const a = j * (NU + 1) + i, b = a + NU + 1;
+    index.push(a, b, a + 1, a + 1, b, b + 1);
+  }
+  for (const i of [0, NU]) {                                                           // the sides turn down into the wings
+    const first = pos.length / 3;
+    for (let j = 0; j <= NV; j++) { const v = (j * (NU + 1) + i) * 3; pos.push(pos[v], pos[v + 1], pos[v + 2], pos[v] * 1.04, pos[v + 1] - .28, pos[v + 2]); }
+    for (let j = 0; j < NV; j++) { const a = first + j * 2; index.push(a, a + 1, a + 2, a + 2, a + 1, a + 3); }
+  }
+  const back = pos.length / 3;                                                          // closed at the windscreen end
+  for (let i = 0; i <= NU; i++) { const v = i * 3; pos.push(pos[v], pos[v + 1], pos[v + 2], pos[v], pos[v + 1] - .3, pos[v + 2]); }
+  for (let i = 0; i < NU; i++) { const a = back + i * 2; index.push(a, a + 1, a + 2, a + 2, a + 1, a + 3); }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pos), 3));
+  geo.setIndex(new THREE.BufferAttribute(new Uint32Array(index), 1));
+  geo.computeVertexNormals();
+  return { geo, height, half };
 }
 function buildCockpit() {
   const g = new THREE.Group(), geo = modelGeo(CARS[save.car].key);
@@ -3328,10 +3363,19 @@ function buildCockpit() {
   if (S.bolts) { bar([-w + .12, dashY + .12, dashZ - .14], [-.18, dashY + .12, dashZ - .14], .03, trim); for (const x of [-w + .06, -.24, .3, w - .06]) add(new THREE.SphereGeometry(.016, 10, 8), metal, x, dashY - .01, dashZ - .23); }
   if (S.cage) { const c = std(S.cage, .6, .35); for (const x of [-1, 1]) { bar([x * (w - .06), sill - .2, -.75], [x * (w - .18), topY - .02, -.72], .055, c); bar([x * (w - .18), topY - .02, -.72], [x * (w - .18), topY - .02, topZ - .1], .055, c); } bar([-w + .18, topY - .02, -.72], [w - .18, topY - .02, -.72], .055, c); }
   g.traverse(o => { if (o.material && o.material !== paint) o.material.userData.muddy = true; });
-  if (!frontOfCar(g, w, dashY, dashZ, eyeY, S.lift)) for (const x of [-1, 1]) {     // this model has no mirrors of its own
+  if (!mirrorsOfCar(g, w, dashY, dashZ, eyeY)) for (const x of [-1, 1]) {            // this model has no mirrors of its own
     bar([x * (w + .02), dashY + .19, dashZ - .02], [x * (w + .17), dashY + .27, dashZ - .02], .04, dark);
     boxAt(.2, .14, .09, paint, x * (w + .17), dashY + .27, dashZ - .02);
   }
+  const gloss = std(car.paint.color.getHex(), .55, .22);
+  gloss.envMap = car.paint.envMap; gloss.envMapIntensity = 1.2; gloss.side = THREE.DoubleSide;
+  const z0 = dashZ + .16, z1 = Math.max(geo.nose - .12, dashZ + 1.1), hood = bonnetShape(w, z0, z1, eyeY - .49, S.hood);
+  add(hood.geo, gloss, 0, 0, 0);
+  const on = (u, v, bw, bh, bd, mat) => boxAt(bw, bh, bd, mat, u * hood.half(v), hood.height(u, v) + bh / 2, z0 + (z1 - z0) * v);   // a fitting on the bonnet
+  if (S.hood === 'scoop') on(0, .53, .34, .022, .05, black2);
+  if (S.hood === 'slats') for (const u of [-.4, .4]) for (const v of [.3, .4, .5]) on(u, v, .26, .012, .04, black2);
+  if (S.hood === 'strip') for (const v of [.15, .35, .55, .75]) on(0, v, .04, .015, (z1 - z0) * .18, std(0xd1d5db, .9, .18));
+  if (S.hood === 'thar') for (const u of [-.6, .6]) on(u, .7, .05, .06, .12, black2);   // bonnet latches
   g.userData = { wheel, hold, eyeY, seat, cluster, media, drawn: 0, key: car.carIndex + ':' + car.paint.color.getHex() + ':' + car.dentKey };
   return g;
 }
