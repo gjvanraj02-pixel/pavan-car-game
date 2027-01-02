@@ -138,7 +138,7 @@ nav { display: none; }
   <button class="play-btn" id="friendsBtn">👥 DOSTO KE SATH</button>
   <button class="play-btn" id="installBtn">📲 INSTALL</button>
   <p id="installHelp" style="display:none;font-size:12px;margin-top:8px;line-height:1.5">Chrome me ⋮ menu kholo, phir <b>Add to Home screen</b> ya <b>Install app</b> dabao.</p>
-  <div class="ver">v35</div>
+  <div class="ver">v36</div>
 </main>
 
 <div id="friendsModal" style="display:none;position:fixed;inset:0;z-index:999;background:rgba(9,13,22,.95);color:#fff;text-align:center;padding:24px 16px;overflow-y:auto">
@@ -316,6 +316,7 @@ try {
   if (now) Object.assign(save, JSON.parse(now));
   else { if (old.cash >= 0) save.cash = old.cash; if (old.unlimited) save.unlimited = true; }   // keep the money, new garage
 } catch (e) {}
+if (save.unlimited && !save.goswami) { save.unlimited = false; save.cash = save.before ?? 1000; delete save.before; }   // the old command is gone
 if (!save.cleanMud) { save.dirt = {}; save.cleanMud = 1; }   // wipe mud the old version added on tarmac
 const store = () => { try { localStorage.setItem(KEY, JSON.stringify(save)); } catch (e) {} };
 
@@ -546,7 +547,8 @@ function makePerson(top = 0x1d4ed8) {
   part(new THREE.TorusGeometry(.1, .022, 10, 28), shirt, 0, 2.11, 0, body).rotation.x = Math.PI / 2;
 
   /* head and face (front is +z) */
-  const head = group(body, 0, 2.42, 0);
+  const head = group(body, 0, 2.37, 0);
+  head.scale.set(.8, .8, .8);
   ball(.2, skin, 0, 0, 0, head, .95, 1.18, 1);
   ball(.13, skin, 0, -.11, .045, head, 1.05, .8, 1);           // jaw
   for (const x of [-1, 1]) {
@@ -554,10 +556,13 @@ function makePerson(top = 0x1d4ed8) {
     ball(.016, iris, x * .068, .03, .197, head, 1, 1, .5);
     part(new THREE.BoxGeometry(.085, .018, .025), hair, x * .07, .085, .185, head).rotation.z = -x * .08;
     ball(.045, skin, x * .19, 0, -.005, head, .5, 1.2, .85);   // ear
+    ball(.036, skin, x * .068, .052, .178, head, 1.25, .38, .6);  // eyelid
   }
   part(new THREE.CylinderGeometry(.014, .034, .1, 12), skin, 0, -.018, .2, head).rotation.x = -.22;
   ball(.032, skin, 0, -.062, .205, head, 1.2, .8, 1);          // nose tip
-  ball(.045, lip, 0, -.12, .17, head, 1.3, .3, .55);
+  ball(.045, lip, 0, -.112, .172, head, 1.25, .2, .55);
+  ball(.045, lip, 0, -.132, .167, head, 1.05, .22, .55);
+  ball(.1, skin, 0, -.17, .06, head, 1, .55, .9);              // chin
   part(new THREE.SphereGeometry(.212, 36, 18, 0, Math.PI * 2, 0, Math.PI * .47), hair, 0, .035, -.012, head).scale.set(.98, 1.18, 1.03);
   ball(.17, hair, 0, .02, -.065, head, 1.05, 1.15, .85);       // back of hair
   ball(.11, hair, .02, .2, .08, head, 1.5, .55, 1);            // front quiff
@@ -569,20 +574,25 @@ function makePerson(top = 0x1d4ed8) {
     const knee = group(hip, 0, -.55, 0);
     limb(.09, .065, .54, jeans, knee);
     const ankle = group(knee, 0, -.54, 0);
-    ball(.1, shoe, 0, -.045, .07, ankle, 1, .75, 1.8);
-    part(new THREE.BoxGeometry(.19, .04, .36), sole, 0, -.11, .07, ankle);
+    ball(.082, shoe, 0, -.05, .02, ankle, 1.05, .85, 1.25);
+    ball(.078, shoe, 0, -.065, .15, ankle, 1.08, .65, 1.55);     // toe
+    for (const z of [.07, .11, .15]) part(new THREE.BoxGeometry(.075, .008, .012), sole, 0, -.004 - (z - .07) * .35, z, ankle);   // laces
+    ball(.09, sole, 0, -.105, .075, ankle, 1.02, .22, 2);                 // rounded sole
     return { hip, knee, ankle };
   });
 
   /* arms with elbows and hands */
   const arms = [-1, 1].map(x => {
-    const shoulder = group(body, x * .355, 1.97, 0);
+    const shoulder = group(body, x * .33, 1.96, 0);
     shoulder.rotation.z = x * .09;
     limb(.095, .07, .4, shirt, shoulder);
     const elbow = group(shoulder, 0, -.4, 0);
     limb(.063, .045, .38, skin, elbow);
-    ball(.062, skin, 0, -.45, .005, elbow, .7, 1.25, 1);
-    ball(.025, skin, -x * .035, -.43, .045, elbow, .8, 1.5, .8); // thumb
+    ball(.05, skin, 0, -.435, .005, elbow, .65, 1.15, 1.05);     // palm
+    for (const z of [-.033, -.011, .011, .033]) part(new THREE.CylinderGeometry(.011, .0095, .09, 8), skin, 0, -.52, z, elbow);   // fingers
+    part(new THREE.CylinderGeometry(.013, .011, .07, 8), skin, -x * .025, -.46, .055, elbow).rotation.x = -.6; // thumb
+    ball(.095, shirt, 0, -.012, 0, shoulder, 1, 1.05, .95);      // round shoulder
+    part(new THREE.CylinderGeometry(.084, .08, .06, 18), shirt, 0, -.2, 0, shoulder);   // sleeve hem
     return { shoulder, elbow };
   });
 
@@ -1443,9 +1453,9 @@ function useCode(word) {
 $('cmdBox').addEventListener('submit', e => {
   e.preventDefault();
   const word = $('cmdInput').value.trim().toLowerCase();
-  if (word === 'admin') {
+  if (word === 'goswami') {
     if (!save.unlimited) save.before = save.cash;
-    save.unlimited = true; hud(); store(); toast('💰 Unlimited paise ON');
+    save.unlimited = save.goswami = true; hud(); store(); toast('💰 Unlimited paise ON');
   } else if (word === 'normal') {
     if (save.unlimited) { save.unlimited = false; save.cash = save.before ?? 1000; delete save.before; hud(); store(); toast('Normal mode: ₹' + save.cash.toLocaleString('en-IN')); }
     else toast('Pehle se normal mode hai');
@@ -3148,10 +3158,22 @@ $('zoomIn').onclick = () => setZoom(zoom * .82);
 $('zoomOut').onclick = () => setZoom(zoom * 1.22);
 
 /* ---------- view from the driver's seat (right-hand drive) ---------- */
+/* cabin look for each car: seats, dashboard, trim panel, accent light and the steering wheel */
+const CABINS = {
+  toofan:   { seat: 0x17181c, dash: 0x0f1013, panel: 0xf26b06, glow: 0xff7a00, r: .18, flat: true, bucket: true, cage: 0xf26b06 },
+  sher:     { seat: 0x141a2e, dash: 0x0f1013, panel: 0x0a3dc4, glow: 0x3b82f6, r: .18, flat: true, bucket: true, cage: 0x9ca3af },
+  swift:    { seat: 0x1b1c20, dash: 0x15161a, panel: 0xb3122a, glow: 0xef4444, top: 0x1f2025, r: .185, flat: true, stitch: 0xef4444 },
+  scorpio:  { seat: 0xbfa57e, dash: 0x17181c, panel: 0x8a5a2b, glow: 0xfbbf24, top: 0x9b8461, r: .21, handles: true },
+  roxx:     { seat: 0xd8d2c4, dash: 0x2b2d31, panel: 0x50545b, glow: 0x22c55e, top: 0x44484f, r: .2, handles: true, bolts: true, cage: 0x17181c },
+  car4:     { seat: 0xd9c7a3, dash: 0x2a1a10, panel: 0x9a6430, glow: 0xffe4b5, top: 0x6a4426, r: .235, thin: true, bench: true, chrome: true },
+  fortuner: { seat: 0x6b3f24, dash: 0x1a1512, panel: 0x6b3f1e, glow: 0x22d3ee, top: 0x4a3424, r: .21, handles: true, stitch: 0xd9c7a3 },
+  bmw:      { seat: 0x8f1622, dash: 0x0b0c0f, panel: 0x2a2d33, glow: 0x60a5fa, r: .19, flat: true, bucket: true, curved: true, stripes: true }
+};
 function buildCockpit() {
   const g = new THREE.Group(), geo = modelGeo(CARS[save.car].key);
   const eyeY = clamp(geo.roof - .36, 1.25, 2.1), w = geo.halfW - .12, seat = -.45;
-  const dark = std(0x14161b, .2, .7), soft = std(0x23262e, .1, .85), trim = std(0x9ca3af, .7, .3), skin = std(0xc98d63, 0, .6), shirt = std(0x1d4ed8, 0, .85);
+  const S = CABINS[CARS[save.car].key] || CABINS.swift;
+  const dark = std(S.dash, .2, .65), soft = std(S.top || 0x23262e, .1, .85), trim = std(0x9ca3af, .7, .3), skin = std(0xc98d63, 0, .6), shirt = std(0x1d4ed8, 0, .85);
   const paint = std(car.paint.color.getHex(), .5, .3);
   const add = (geometry, mat, x, y, z, parent = g) => { const m = part(geometry, mat, x, y, z, parent); m.castShadow = false; return m; };
   const boxAt = (bw, bh, bd, mat, x, y, z, parent) => add(new THREE.BoxGeometry(bw, bh, bd), mat, x, y, z, parent);
@@ -3192,7 +3214,7 @@ function buildCockpit() {
   boxAt(w * 2 + .16, dashY - floorY, .1, dark, 0, (dashY + floorY) / 2, dashZ + .24);
   boxAt(w * 2 + .16, sill - floorY, .1, soft, 0, (sill + floorY) / 2, backZ);
   boxAt(w * 2, .05, .36, dark, 0, sill, backZ + .18);                                // parcel shelf
-  boxAt(w * 2 - .2, sill - floorY - .35, .14, std(0x6b3f24, .1, .6), 0, floorY + .22, backZ + .4); // back seat
+  boxAt(w * 2 - .2, sill - floorY - .35, .14, std(S.seat, .1, .6), 0, floorY + .22, backZ + .4); // back seat
   boxAt(.3, .09, .04, dark, 0, topY - .1, topZ - .04);                               // rear-view mirror
   boxAt(.26, .06, .02, trim, 0, topY - .1, topZ - .065);
   /* live instrument cluster and music screen */
@@ -3207,7 +3229,7 @@ function buildCockpit() {
   cluster.m.position.set(seat, dashY + .075, dashZ - .262);
   media.m.position.set(.14, dashY - .02, dashZ - .262);
   /* rounded dashboard top, wood strip, ambient light and air vents */
-  const wood = std(0x5a3418, .3, .35), glow = new THREE.MeshBasicMaterial({ color: 0x22d3ee }), black = std(0x060608, .3, .5);
+  const wood = std(S.panel, .35, .32), glow = new THREE.MeshBasicMaterial({ color: S.glow }), black = std(0x060608, .3, .5);
   add(new THREE.CylinderGeometry(.09, .09, w * 2, 20), soft, 0, dashY - .03, dashZ - .17).rotation.z = Math.PI / 2;
   boxAt(w * 2 - .04, .045, .02, wood, 0, dashY - .11, dashZ - .225);
   boxAt(w * 2 - .04, .008, .012, glow, 0, dashY - .14, dashZ - .23);
@@ -3224,12 +3246,12 @@ function buildCockpit() {
   for (const x of [.07, .21]) add(new THREE.TorusGeometry(.045, .01, 8, 20), trim, x, dashY - .31, .15).rotation.x = Math.PI / 2;
   for (const x of [.02, .14, .26]) add(new THREE.CylinderGeometry(.022, .022, .03, 14), trim, x, dashY - .16, dashZ - .24).rotation.x = Math.PI / 2;
   /* leather seats */
-  const leather = std(0x6b3f24, .1, .6);
+  const leather = std(S.seat, .1, .6);
   for (const x of [seat, -seat]) {
     boxAt(.48, .12, .5, leather, x, eyeY - 1.02, -.15);
     boxAt(.48, .7, .13, leather, x, eyeY - .65, -.48).rotation.x = -.12;
     boxAt(.24, .17, .1, leather, x, eyeY - .18, -.55);
-    for (const e of [-.22, .22]) boxAt(.07, .6, .2, dark, x + e, eyeY - .68, -.45);
+    for (const e of [-.22, .22]) boxAt(.07, .6, S.bucket ? .3 : .2, S.bucket ? leather : dark, x + e, eyeY - .68, S.bucket ? -.4 : -.45);
   }
   /* door handles and armrests */
   for (const x of [-w + .06, w - .06]) { boxAt(.08, .05, .55, leather, x, dashY - .24, .1); boxAt(.03, .03, .16, trim, x, dashY - .09, .4); }
@@ -3241,15 +3263,35 @@ function buildCockpit() {
   g.add(column);
   const wheel = new THREE.Group();
   column.add(wheel);
-  add(new THREE.TorusGeometry(.2, .028, 12, 40), dark, 0, 0, 0, wheel);
-  add(new THREE.CylinderGeometry(.055, .055, .05, 20), trim, 0, 0, 0, wheel).rotation.x = Math.PI / 2;
-  for (const a of [0, Math.PI, -Math.PI / 2]) boxAt(.18, .03, .02, trim, Math.cos(a) * .095, Math.sin(a) * .095, 0, wheel).rotation.z = a;
-  for (const x of [-1, 1]) {
-    add(new THREE.SphereGeometry(.05, 14, 10), skin, x * .19, .055, -.02, wheel);
-    bar([seat + x * .2, dashY, dashZ - .46], [seat + x * .3, dashY - .28, .12], .09, shirt);
-  }
+  const R = S.r, rim = S.thin ? .016 : .028, metal = std(0xd1d5db, .85, .2), rimMat = S.chrome ? std(0xe8dcc0, .3, .4) : std(0x101114, .2, .55);
+  add(new THREE.TorusGeometry(R, rim, 12, 48), rimMat, 0, 0, 0, wheel);
+  add(new THREE.CylinderGeometry(R * .3, R * .3, .05, 24), dark, 0, 0, 0, wheel).rotation.x = Math.PI / 2;
+  add(new THREE.CylinderGeometry(R * .11, R * .11, .02, 20), S.chrome ? metal : wood, 0, 0, -.032, wheel).rotation.x = Math.PI / 2;
+  for (const a of [0, Math.PI, -Math.PI / 2]) boxAt(R * .9, S.thin ? .018 : .038, .02, S.chrome ? metal : trim, Math.cos(a) * R * .5, Math.sin(a) * R * .5, 0, wheel).rotation.z = a;
+  if (S.flat) boxAt(R * 1.15, .045, .05, rimMat, 0, -R * .84, 0, wheel);                 // flat bottom
+  add(new THREE.SphereGeometry(.014, 10, 8), glow, 0, R, -.02, wheel);                    // top mark
+  /* the driver's arms: the hands hold the rim, so shoulder, elbow and wrist follow the wheel */
+  const tube = (r1, r2, mat) => add(new THREE.CylinderGeometry(r2, r1, 1, 16), mat, 0, 0, 0);
+  const arms = [-1, 1].map(side => {
+    const hand = new THREE.Group(); g.add(hand);
+    add(new THREE.SphereGeometry(.043, 16, 12), skin, 0, 0, 0, hand).scale.set(.85, 1.1, .8);
+    for (const y of [-.03, -.01, .01, .03]) add(new THREE.CylinderGeometry(.01, .01, .065, 8), skin, -side * .028, y, .022, hand).rotation.z = Math.PI / 2;
+    add(new THREE.CylinderGeometry(.012, .012, .055, 8), skin, -side * .02, .045, -.01, hand).rotation.z = side * .7;
+    return { side, hand, shoulder: [seat + side * .27, eyeY - .4, -.32], upper: tube(.07, .055, shirt), fore: tube(.047, .032, skin), elbow: add(new THREE.SphereGeometry(.056, 14, 10), shirt, 0, 0, 0) };
+  });
+  const hold = { arms, C: [seat, dashY - .05, dashZ - .42], R };
+
+  /* things only some cars have */
+  if (S.stripes) for (const [x, c] of [[-.05, 0x60a5fa], [0, 0x1d4ed8], [.05, 0xdc2626]]) boxAt(.035, .03, .012, std(c, .3, .4), .52 + x, dashY - .11, dashZ - .24);
+  if (S.curved) boxAt(w * 1.55, .19, .02, std(0x05060a, .6, .15), -.08, dashY + .05, dashZ - .235);     // one long screen glass
+  if (S.stitch) { const st = std(S.stitch, 0, .6); boxAt(w * 2 - .08, .006, .006, st, 0, dashY + .078, dashZ - .21); for (const x of [seat, -seat]) for (const e of [-.15, .15]) boxAt(.008, .56, .008, st, x + e, eyeY - .64, -.41).rotation.x = -.12; }
+  if (S.bench) { boxAt(.48, .12, .5, leather, 0, eyeY - 1.02, -.15); boxAt(.48, .62, .13, leather, 0, eyeY - .69, -.48).rotation.x = -.12; }
+  if (S.chrome) for (const x of [seat - .1, seat + .1]) add(new THREE.TorusGeometry(.065, .009, 10, 32), metal, x, dashY + .075, dashZ - .268);
+  if (S.handles) for (const x of [-w + .14, w - .14]) bar([x, dashY + .12, dashZ + .02], [x * .86, topY - .12, topZ + .06], .045, trim);   // grab handles
+  if (S.bolts) { bar([-w + .12, dashY + .12, dashZ - .14], [-.18, dashY + .12, dashZ - .14], .03, trim); for (const x of [-w + .06, -.24, .3, w - .06]) add(new THREE.SphereGeometry(.016, 10, 8), metal, x, dashY - .01, dashZ - .23); }
+  if (S.cage) { const c = std(S.cage, .6, .35); for (const x of [-1, 1]) { bar([x * (w - .06), sill - .2, -.75], [x * (w - .18), topY - .02, -.72], .055, c); bar([x * (w - .18), topY - .02, -.72], [x * (w - .18), topY - .02, topZ - .1], .055, c); } bar([-w + .18, topY - .02, -.72], [w - .18, topY - .02, -.72], .055, c); }
   g.traverse(o => { if (o.material && o.material !== paint) o.material.userData.muddy = true; });
-  g.userData = { wheel, eyeY, seat, cluster, media, drawn: 0, key: car.carIndex + ':' + car.paint.color.getHex() };
+  g.userData = { wheel, hold, eyeY, seat, cluster, media, drawn: 0, key: car.carIndex + ':' + car.paint.color.getHex() };
   return g;
 }
 const SONGS = ['-CJ3_0vyzNs', 'GgmFC8y8q3k', 'M8vDwlHigJA', 'C9OmyNRyz4E'];
@@ -3351,6 +3393,29 @@ $('songClear').onclick = async () => {
   toast('Gaane hata diye');
 };
 songStore('readonly', box => box.getAll()).then(list => { if (Array.isArray(list) && !mySongs.length) mySongs = list; });
+/* two-bone arm: the elbow drops down and out between shoulder and hand */
+function moveArms(h, turn) {
+  const UP = .47, LOW = .45, c = Math.cos(.35), s = Math.sin(.35);
+  for (const a of h.arms) {
+    const at = (a.side > 0 ? .2 : Math.PI - .2) + turn, x = Math.cos(at) * h.R, y = Math.sin(at) * h.R, z = -.025;
+    const H = new THREE.Vector3(h.C[0] + x, h.C[1] + y * c - z * s, h.C[2] + y * s + z * c), A = new THREE.Vector3(...a.shoulder);
+    const dir = H.clone().sub(A), d = Math.min(UP + LOW - .001, Math.max(.06, dir.length()));
+    dir.normalize();
+    const along = (UP * UP - LOW * LOW + d * d) / (2 * d), out = new THREE.Vector3(a.side * .7, -1, 0);
+    out.addScaledVector(dir, -out.dot(dir)).normalize();
+    const E = A.clone().addScaledVector(dir, along).addScaledVector(out, Math.sqrt(Math.max(0, UP * UP - along * along)));
+    const span = (m, p, q) => {
+      const v = q.clone().sub(p), len = v.length();
+      m.position.copy(p).addScaledVector(v, .5);
+      m.scale.set(1, len, 1);
+      m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), v.normalize());
+    };
+    span(a.upper, A, E); span(a.fore, E, H);
+    a.elbow.position.copy(E);
+    a.hand.position.copy(H);
+    a.hand.rotation.z = turn;
+  }
+}
 function drawDash(u) {
   if (!u.cluster || performance.now() - u.drawn < 100) return;
   u.drawn = performance.now();
@@ -3400,7 +3465,7 @@ function updateCamera() {
   if (camera.fov !== fov) { camera.fov = fov; camera.updateProjectionMatrix(); }
   if (!inside) return;
   const u = cockpit ? cockpit.userData : { eyeY: 1.6, seat: -.45 }, s = Math.sin(P.h), c = Math.cos(P.h), ez = -.12;
-  if (u.wheel) u.wheel.rotation.z = (P.turn || 0) * 1.6;
+  if (u.wheel) { u.wheel.rotation.z = (P.turn || 0) * 1.6; moveArms(u.hold, (P.turn || 0) * 1.6); }
   drawDash(u);
   const x = P.x + c * u.seat + s * ez, z = P.z - s * u.seat + c * ez, yaw = P.h + look.yaw;
   camera.position.set(x, u.eyeY + (P.y || 0), z);
