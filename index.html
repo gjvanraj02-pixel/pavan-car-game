@@ -138,7 +138,7 @@ nav { display: none; }
   <button class="play-btn" id="friendsBtn">👥 DOSTO KE SATH</button>
   <button class="play-btn" id="installBtn">📲 INSTALL</button>
   <p id="installHelp" style="display:none;font-size:12px;margin-top:8px;line-height:1.5">Chrome me ⋮ menu kholo, phir <b>Add to Home screen</b> ya <b>Install app</b> dabao.</p>
-  <div class="ver">v36</div>
+  <div class="ver">v37</div>
 </main>
 
 <div id="friendsModal" style="display:none;position:fixed;inset:0;z-index:999;background:rgba(9,13,22,.95);color:#fff;text-align:center;padding:24px 16px;overflow-y:auto">
@@ -3160,14 +3160,14 @@ $('zoomOut').onclick = () => setZoom(zoom * 1.22);
 /* ---------- view from the driver's seat (right-hand drive) ---------- */
 /* cabin look for each car: seats, dashboard, trim panel, accent light and the steering wheel */
 const CABINS = {
-  toofan:   { seat: 0x17181c, dash: 0x0f1013, panel: 0xf26b06, glow: 0xff7a00, r: .18, flat: true, bucket: true, cage: 0xf26b06 },
-  sher:     { seat: 0x141a2e, dash: 0x0f1013, panel: 0x0a3dc4, glow: 0x3b82f6, r: .18, flat: true, bucket: true, cage: 0x9ca3af },
-  swift:    { seat: 0x1b1c20, dash: 0x15161a, panel: 0xb3122a, glow: 0xef4444, top: 0x1f2025, r: .185, flat: true, stitch: 0xef4444 },
-  scorpio:  { seat: 0xbfa57e, dash: 0x17181c, panel: 0x8a5a2b, glow: 0xfbbf24, top: 0x9b8461, r: .21, handles: true },
-  roxx:     { seat: 0xd8d2c4, dash: 0x2b2d31, panel: 0x50545b, glow: 0x22c55e, top: 0x44484f, r: .2, handles: true, bolts: true, cage: 0x17181c },
-  car4:     { seat: 0xd9c7a3, dash: 0x2a1a10, panel: 0x9a6430, glow: 0xffe4b5, top: 0x6a4426, r: .235, thin: true, bench: true, chrome: true },
-  fortuner: { seat: 0x6b3f24, dash: 0x1a1512, panel: 0x6b3f1e, glow: 0x22d3ee, top: 0x4a3424, r: .21, handles: true, stitch: 0xd9c7a3 },
-  bmw:      { seat: 0x8f1622, dash: 0x0b0c0f, panel: 0x2a2d33, glow: 0x60a5fa, r: .19, flat: true, bucket: true, curved: true, stripes: true }
+  toofan:   { name: 'TOOFAN', vents: 'rect', hood: 'slats', seat: 0x17181c, dash: 0x0f1013, panel: 0xf26b06, glow: 0xff7a00, r: .18, flat: true, bucket: true, cage: 0xf26b06 },
+  sher:     { name: 'SHER', vents: 'rect', hood: 'scoop', seat: 0x141a2e, dash: 0x0f1013, panel: 0x0a3dc4, glow: 0x3b82f6, r: .18, flat: true, bucket: true, cage: 0x9ca3af },
+  swift:    { name: 'SWIFT', vents: 'round', seat: 0x1b1c20, dash: 0x15161a, panel: 0xb3122a, glow: 0xef4444, top: 0x1f2025, r: .185, flat: true, stitch: 0xef4444 },
+  scorpio:  { name: 'SCORPIO S11', vents: 'vert', hood: 'scoop', seat: 0xbfa57e, dash: 0x17181c, panel: 0x8a5a2b, glow: 0xfbbf24, top: 0x9b8461, r: .21, handles: true },
+  roxx:     { name: 'THAR ROXX', vents: 'rect', hood: 'thar', grab: true, seat: 0xd8d2c4, dash: 0x2b2d31, panel: 0x50545b, glow: 0x22c55e, top: 0x44484f, r: .2, handles: true, bolts: true, cage: 0x17181c },
+  car4:     { name: 'CLASSIC', vents: 'round', hood: 'strip', seat: 0xd9c7a3, dash: 0x2a1a10, panel: 0x9a6430, glow: 0xffe4b5, top: 0x6a4426, r: .235, thin: true, bench: true, chrome: true },
+  fortuner: { name: 'FORTUNER', vents: 'vert', hood: 'creases', seat: 0x6b3f24, dash: 0x1a1512, panel: 0x6b3f1e, glow: 0x22d3ee, top: 0x4a3424, r: .21, handles: true, stitch: 0xd9c7a3 },
+  bmw:      { name: 'M5', vents: 'rect', hood: 'creases', seat: 0x8f1622, dash: 0x0b0c0f, panel: 0x2a2d33, glow: 0x60a5fa, r: .19, flat: true, bucket: true, curved: true, stripes: true }
 };
 function buildCockpit() {
   const g = new THREE.Group(), geo = modelGeo(CARS[save.car].key);
@@ -3234,8 +3234,16 @@ function buildCockpit() {
   boxAt(w * 2 - .04, .045, .02, wood, 0, dashY - .11, dashZ - .225);
   boxAt(w * 2 - .04, .008, .012, glow, 0, dashY - .14, dashZ - .23);
   for (const x of [-w + .14, -.17, .45, w - .14]) {
-    add(new THREE.TorusGeometry(.055, .012, 8, 24), trim, x, dashY - .055, dashZ - .25);
-    for (const y of [-.022, 0, .022]) boxAt(.09, .007, .012, black, x, dashY - .055 + y, dashZ - .245);
+    const y = dashY - .055, z = dashZ - .25;
+    if (S.vents === 'round') {
+      add(new THREE.TorusGeometry(.055, .012, 8, 24), trim, x, y, z);
+      for (const d of [-.022, 0, .022]) boxAt(.09, .007, .012, black, x, y + d, z + .005);
+    } else {                                                      // square frame: tall or wide slots
+      const vw = S.vents === 'vert' ? .07 : .15, vh = S.vents === 'vert' ? .14 : .075;
+      boxAt(vw + .02, vh + .02, .012, trim, x, y, z + .008);
+      boxAt(vw, vh, .012, black, x, y, z);
+      for (const d of [-.3, 0, .3]) boxAt(S.vents === 'vert' ? .008 : vw, S.vents === 'vert' ? vh : .007, .008, trim, x + (S.vents === 'vert' ? d * vw : 0), y + (S.vents === 'vert' ? 0 : d * vh), z - .007);
+    }
   }
   for (const x of [-w + .05, w - .05]) boxAt(.02, .01, 1.7, glow, x, dashY - .04, .1);
   /* centre console with gear lever, knobs and cup holders */
@@ -3270,6 +3278,29 @@ function buildCockpit() {
   for (const a of [0, Math.PI, -Math.PI / 2]) boxAt(R * .9, S.thin ? .018 : .038, .02, S.chrome ? metal : trim, Math.cos(a) * R * .5, Math.sin(a) * R * .5, 0, wheel).rotation.z = a;
   if (S.flat) boxAt(R * 1.15, .045, .05, rimMat, 0, -R * .84, 0, wheel);                 // flat bottom
   add(new THREE.SphereGeometry(.014, 10, 8), glow, 0, R, -.02, wheel);                    // top mark
+  /* what tells the cars apart: the name on the dashboard, the shape of the bonnet and the mirrors */
+  const tag = pane(.36, .075, 360, 75), t = tag.ctx;
+  t.fillStyle = '#0b0c0f'; t.fillRect(0, 0, 360, 75); t.strokeStyle = '#d1d5db'; t.lineWidth = 5; t.strokeRect(4, 4, 352, 67);
+  t.fillStyle = '#f8fafc'; t.textAlign = 'center'; t.textBaseline = 'middle'; t.font = 'bold 40px sans-serif'; t.fillText(S.name, 180, 40);
+  tag.m.position.set(.56, dashY + .025, dashZ - .275);
+  if (S.grab) for (const y of [dashY + .095, dashY - .055]) bar([.4, y, dashZ - .285], [.8, y, dashZ - .285], .028, dark);   // Thar's grab bars
+  const black2 = std(0x0b0b0d, .3, .6), chrome = std(0xd1d5db, .9, .18), hz = bonnetZ + .05, hy = dashY - .02;
+  const ridge = (x, width, height, mat, len = long * .85) => boxAt(width, height, len, mat, x, hy, hz).rotation.x = .08;
+  if (S.hood === 'scoop') { ridge(0, .42, .11, paint, long * .5); boxAt(.34, .055, .03, black2, 0, hy + .02, hz - long * .25); for (const x of [-w * .55, w * .55]) ridge(x, .07, .05, paint); }
+  if (S.hood === 'creases') for (const x of [-w * .5, w * .5]) ridge(x, .09, .07, paint);
+  if (S.hood === 'slats') for (const x of [-.34, .34]) for (const d of [-.12, 0, .12]) boxAt(.28, .03, .05, black2, x, hy + .02, hz + d);
+  if (S.hood === 'strip') { ridge(0, .05, .06, chrome); for (const x of [-w * .82, w * .82]) ridge(x, .04, .06, chrome); }
+  if (S.hood === 'thar') {                                        // flat bonnet, proud wheel arches, latches
+    ridge(0, w * .9, .055, paint);
+    for (const x of [-w, w]) { ridge(x * .97, .2, .13, black2); boxAt(.05, .09, .1, black2, x * .74, hy + .03, hz + long * .25); }
+  }
+  for (const x of [-1, 1]) {                                      // side mirrors
+    const mx = x * (w + .17), my = dashY + .17, mz = dashZ - .02, tall = S.grab ? .22 : .15;
+    bar([x * (w + .02), dashY + .08, mz], [mx, my, mz], .04, black2);
+    boxAt(.22, tall, .09, S.chrome ? chrome : paint, mx, my, mz);
+    boxAt(.18, tall - .04, .01, std(0x8fb4d6, .9, .1), mx, my, mz - .05);
+  }
+
   /* the driver's arms: the hands hold the rim, so shoulder, elbow and wrist follow the wheel */
   const tube = (r1, r2, mat) => add(new THREE.CylinderGeometry(r2, r1, 1, 16), mat, 0, 0, 0);
   const arms = [-1, 1].map(side => {
