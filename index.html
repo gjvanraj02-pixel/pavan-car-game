@@ -53,7 +53,8 @@ nav { background: rgba(15,23,42,.95); padding: 14px 20px; display: flex; justify
 #walkControls { display: none; }
 #wheel { position: absolute; bottom: 12px; left: 14px; width: 128px; height: 128px; pointer-events: auto; touch-action: none; }
 #wheel svg { width: 100%; height: 100%; display: block; pointer-events: none; }
-.right-car-ui { position: absolute; bottom: 14px; right: 10px; display: flex; align-items: flex-end; gap: 8px; pointer-events: auto; }
+.right-car-ui { position: absolute; bottom: 14px; right: 10px; display: flex; align-items: flex-end; gap: 8px; pointer-events: none; }
+.right-car-ui > * { pointer-events: auto; }
 .pedal { background: rgba(10,13,20,.72); border: 2px solid rgba(255,255,255,.75); border-radius: 18px; color: #fff; font-weight: bold; display: flex; align-items: center; justify-content: center; touch-action: none; }
 .pedal.on { background: rgba(56,189,248,.55); transform: scale(.95); }
 #driftBtn { width: 52px; height: 52px; border-radius: 50%; font-size: 12px; border-color: #facc15; color: #facc15; }
@@ -100,6 +101,8 @@ nav { background: rgba(15,23,42,.95); padding: 14px 20px; display: flex; justify
 #foodModal, #jobModal { display: none; position: absolute; inset: 0; background: rgba(9,13,22,.92); z-index: 255; padding: 24px 20px; text-align: center; color: #fff; overflow-y: auto; touch-action: pan-y; }
 #foodModal button, #jobModal button { margin: 10px 6px 0; padding: 12px 16px; }
 .rot #foodModal, .rot #jobModal { touch-action: pan-x; }
+#zoomBtns, #lightBtn { display: none !important; }
+#threeContainer { touch-action: none; }
 #zoomBtns { position: absolute; left: 134px; top: 36%; z-index: 210; display: flex; flex-direction: column; gap: 8px; }
 #zoomBtns button { width: 40px; height: 40px; font-size: 16px; padding: 0; }
 </style>
@@ -135,7 +138,7 @@ nav { display: none; }
   <button class="play-btn" id="friendsBtn">👥 DOSTO KE SATH</button>
   <button class="play-btn" id="installBtn">📲 INSTALL</button>
   <p id="installHelp" style="display:none;font-size:12px;margin-top:8px;line-height:1.5">Chrome me ⋮ menu kholo, phir <b>Add to Home screen</b> ya <b>Install app</b> dabao.</p>
-  <div class="ver">v33</div>
+  <div class="ver">v34</div>
 </main>
 
 <div id="friendsModal" style="display:none;position:fixed;inset:0;z-index:999;background:rgba(9,13,22,.95);color:#fff;text-align:center;padding:24px 16px;overflow-y:auto">
@@ -218,7 +221,7 @@ nav { display: none; }
       </g></svg></div>
     <button id="hornBtn">📢</button>
     <div id="gearSel"><button data-g="P">P</button><button data-g="R">R</button><button data-g="N">N</button><button data-g="D" class="on">D</button></div>
-    <div id="signals"><button id="indLeft">←</button><button id="headBtn">💡</button><button id="hazardBtn">⚠</button><button id="indRight">→</button></div>
+    <div id="signals"><button id="indLeft">←</button><button id="headBtn">💡A</button><button id="hazardBtn">⚠</button><button id="indRight">→</button></div>
     <div id="gauges">
       <div class="gauge" id="speedGauge" style="--c:#f59e0b"><b id="speedNum">0</b><small>km/h</small></div>
       <div class="gauge" id="rpmGauge" style="--c:#e5e7eb"><b id="gearNum">D1</b><small id="rpmNum">900 rpm</small></div>
@@ -3104,7 +3107,8 @@ function updateSky(dt) {
 }
 $('lightBtn').onclick = () => {
   lightMode = (lightMode + 1) % 3;
-  $('lightBtn').textContent = ['💡 Light Auto', '💡 Light ON', '💡 Light OFF'][lightMode];
+  $('headBtn').textContent = ['💡A', '💡', '🌑'][lightMode];
+  toast(['💡 Light Auto', '💡 Light ON', '💡 Light OFF'][lightMode]);
   if (scene) updateSky(0);
 };
 
