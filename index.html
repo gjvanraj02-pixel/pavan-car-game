@@ -138,7 +138,7 @@ nav { display: none; }
   <button class="play-btn" id="friendsBtn">👥 DOSTO KE SATH</button>
   <button class="play-btn" id="installBtn">📲 INSTALL</button>
   <p id="installHelp" style="display:none;font-size:12px;margin-top:8px;line-height:1.5">Chrome me ⋮ menu kholo, phir <b>Add to Home screen</b> ya <b>Install app</b> dabao.</p>
-  <div class="ver">v34</div>
+  <div class="ver">v35</div>
 </main>
 
 <div id="friendsModal" style="display:none;position:fixed;inset:0;z-index:999;background:rgba(9,13,22,.95);color:#fff;text-align:center;padding:24px 16px;overflow-y:auto">
@@ -1430,6 +1430,16 @@ $('cmdBtn').onclick = () => {
   $('cmdInput').focus();
 };
 $('cmdInput').addEventListener('keydown', e => e.stopPropagation());
+/* gift codes: each one works once on a phone */
+const CODES = { newyear27: 100000 };
+function useCode(word) {
+  save.codes = save.codes || [];
+  if (save.codes.includes(word)) { toast('❌ Ye code aap pehle hi le chuke ho'); return; }
+  save.codes.push(word);
+  const gift = CODES[word];
+  if (save.unlimited) save.before = (save.before ?? 1000) + gift; else save.cash += gift;   // with unlimited money it waits for normal mode
+  store(); hud(); toast('🎉 Happy New Year! +₹' + gift.toLocaleString('en-IN'));
+}
 $('cmdBox').addEventListener('submit', e => {
   e.preventDefault();
   const word = $('cmdInput').value.trim().toLowerCase();
@@ -1439,7 +1449,8 @@ $('cmdBox').addEventListener('submit', e => {
   } else if (word === 'normal') {
     if (save.unlimited) { save.unlimited = false; save.cash = save.before ?? 1000; delete save.before; hud(); store(); toast('Normal mode: ₹' + save.cash.toLocaleString('en-IN')); }
     else toast('Pehle se normal mode hai');
-  } else toast('Galat command');
+  } else if (Object.hasOwn(CODES, word)) useCode(word);
+  else toast('Galat command');
   closeCmd();
 });
 
